@@ -1,0 +1,15 @@
+# Configurações locais do editor / Claude Code
+.claude/settings.local.json
+
+# Firebase CLI
+.firebase/
+firebase-debug.log
+firestore-debug.log
+
+# Dependências, caso o projeto passe a usar npm
+node_modules/
+
+# Sistema operacional
+Thumbs.db
+desktop.ini
+.DS_Store

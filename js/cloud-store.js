@@ -1,0 +1,233 @@
+import { monotonicNow, normalizeEmail, omit } from './util.js';
+
+/**
+ * Store apoiada no Firestore.
+ *
+ * Modelo de dados:
+ *   boards/{boardId}
+ *     name, icon, ownerEmail, memberEmails[], roles{email: papel},
+ *     profiles{email: {name, photo, uid}}, createdAt, updatedAt
+ *   boards/{boardId}/items/{itemId}
+ *     text, done, order, createdAt, createdBy, updatedAt, updatedBy
+ *
+ * A identidade usada nas permissões é o e-mail verificado da conta Google:
+ * convidar alguém é simplesmente incluir o e-mail em memberEmails. Assim que
+ * a pessoa entra com aquela conta, o quadro aparece para ela — não existe
+ * etapa de "aceitar convite".
+ */
+export function createCloudStore({ db, dbMod }, user) {
+  const {
+    collection, doc, addDoc, setDoc, updateDoc, deleteDoc, getDocs,
+    onSnapshot, query, where, writeBatch,
+  } = dbMod;
+
+  const me = normalizeEmail(user.email);
+  const boardsRef = collection(db, 'boards');
+  const boardRef = (boardId) => doc(db, 'boards', boardId);
+  const itemsRef = (boardId) => collection(db, 'boards', boardId, 'items');
+
+  function myProfile() {
+    return { name: user.name, photo: user.photo || '', uid: user.uid };
+  }
+
+  function toBoard(snap) {
+    const data = snap.data() || {};
+    const roles = data.roles || {};
+    const memberEmails = Array.isArray(data.memberEmails) ? data.memberEmails : [];
+    return {
+      id: snap.id,
+      name: data.name || 'Sem nome',
+      icon: data.icon || '📋',
+      createdAt: Number(data.createdAt) || 0,
+      ownerEmail: data.ownerEmail || '',
+      memberEmails,
+      roles,
+      profiles: data.profiles || {},
+      myRole: roles[me] || 'viewer',
+      shared: memberEmails.length > 1,
+    };
+  }
+
+  function toItem(snap) {
+    const data = snap.data() || {};
+    return {
+      id: snap.id,
+      text: typeof data.text === 'string' ? data.text : '',
+      done: Boolean(data.done),
+      order: Number(data.order) || 0,
+      createdAt: Number(data.createdAt) || 0,
+    };
+  }
+
+  return {
+    mode: 'cloud',
+    capabilities: { sharing: true },
+    me,
+
+    onBoards(cb, onError) {
+      const q = query(boardsRef, where('memberEmails', 'array-contains', me));
+      return onSnapshot(
+        q,
+        (snap) => cb(snap.docs.map(toBoard).sort((a, b) => a.createdAt - b.createdAt || a.id.localeCompare(b.id))),
+        (err) => onError && onError(err)
+      );
+    },
+
+    onItems(boardId, cb, onError) {
+      return onSnapshot(
+        itemsRef(boardId),
+        (snap) => cb(snap.docs.map(toItem).sort((a, b) => a.order - b.order || a.id.localeCompare(b.id))),
+        (err) => onError && onError(err)
+      );
+    },
+
+    async createBoard({ name, icon }) {
+      const created = await addDoc(boardsRef, {
+        name,
+        icon,
+        ownerEmail: me,
+        memberEmails: [me],
+        roles: { [me]: 'owner' },
+        profiles: { [me]: myProfile() },
+        createdAt: monotonicNow(),
+        updatedAt: Date.now(),
+      });
+      return created.id;
+    },
+
+    async updateBoard(boardId, patch) {
+      const data = { updatedAt: Date.now() };
+      if (typeof patch.name === 'string') data.name = patch.name;
+      if (typeof patch.icon === 'string') data.icon = patch.icon;
+      await updateDoc(boardRef(boardId), data);
+    },
+
+    async deleteBoard(boardId) {
+      // O Firestore não apaga subcoleções em cascata: os itens saem primeiro.
+      const snap = await getDocs(itemsRef(boardId));
+      for (let i = 0; i < snap.docs.length; i += 400) {
+        const batch = writeBatch(db);
+        for (const d of snap.docs.slice(i, i + 400)) batch.delete(d.ref);
+        await batch.commit();
+      }
+      await deleteDoc(boardRef(boardId));
+    },
+
+    async addItem(boardId, text) {
+      const now = monotonicNow();
+      await addDoc(itemsRef(boardId), {
+        text,
+        done: false,
+        order: now,
+        createdAt: now,
+        createdBy: me,
+        updatedAt: now,
+        updatedBy: me,
+      });
+    },
+
+    async updateItem(boardId, itemId, patch) {
+      const data = { updatedAt: Date.now(), updatedBy: me };
+      if (typeof patch.text === 'string') data.text = patch.text;
+      if (typeof patch.done === 'boolean') data.done = patch.done;
+      await updateDoc(doc(db, 'boards', boardId, 'items', itemId), data);
+    },
+
+    async removeItem(boardId, itemId) {
+      await deleteDoc(doc(db, 'boards', boardId, 'items', itemId));
+    },
+
+    async restoreItem(boardId, item) {
+      await setDoc(doc(db, 'boards', boardId, 'items', item.id), {
+        text: item.text,
+        done: item.done,
+        order: item.order,
+        createdAt: item.createdAt || item.order,
+        createdBy: me,
+        updatedAt: Date.now(),
+        updatedBy: me,
+      });
+    },
+
+    async clearDone(boardId) {
+      const snap = await getDocs(itemsRef(boardId));
+      const done = snap.docs.filter((d) => d.data().done);
+      for (let i = 0; i < done.length; i += 400) {
+        const batch = writeBatch(db);
+        for (const d of done.slice(i, i + 400)) batch.delete(d.ref);
+        await batch.commit();
+      }
+    },
+
+    /* ---------- Membros ---------- */
+
+    /** Grava o próprio perfil no quadro para os outros verem nome e foto. */
+    async registerProfile(board) {
+      const current = board.profiles?.[me];
+      const mine = myProfile();
+      if (current && current.name === mine.name && current.photo === mine.photo && current.uid === mine.uid) return;
+      await updateDoc(boardRef(board.id), {
+        profiles: { ...(board.profiles || {}), [me]: mine },
+        updatedAt: Date.now(),
+      });
+    },
+
+    async addMember(board, email, role) {
+      const target = normalizeEmail(email);
+      await updateDoc(boardRef(board.id), {
+        memberEmails: [...new Set([...board.memberEmails, target])],
+        roles: { ...board.roles, [target]: role },
+        updatedAt: Date.now(),
+      });
+    },
+
+    async setMemberRole(board, email, role) {
+      const target = normalizeEmail(email);
+      await updateDoc(boardRef(board.id), {
+        roles: { ...board.roles, [target]: role },
+        updatedAt: Date.now(),
+      });
+    },
+
+    async removeMember(board, email) {
+      const target = normalizeEmail(email);
+      await updateDoc(boardRef(board.id), {
+        memberEmails: board.memberEmails.filter((e) => e !== target),
+        roles: omit(board.roles, target),
+        profiles: omit(board.profiles, target),
+        updatedAt: Date.now(),
+      });
+    },
+
+    async leaveBoard(board) {
+      await updateDoc(boardRef(board.id), {
+        memberEmails: board.memberEmails.filter((e) => e !== me),
+        roles: omit(board.roles, me),
+        profiles: omit(board.profiles, me),
+        updatedAt: Date.now(),
+      });
+    },
+
+    /** Copia os quadros do modo local para a conta. */
+    async importBoards(boards) {
+      for (const board of boards) {
+        const id = await this.createBoard({ name: board.name, icon: board.icon });
+        for (let i = 0; i < board.items.length; i += 400) {
+          const batch = writeBatch(db);
+          for (const item of board.items.slice(i, i + 400)) {
+            batch.set(doc(itemsRef(id)), {
+              text: item.text,
+              done: item.done,
+              order: item.order,
+              createdAt: item.order,
+              createdBy: me,
+              updatedAt: Date.now(),
+              updatedBy: me,
+            });
+          }
+          await batch.commit();
+        }
+      }
+    },
+  };
+}

@@ -1,0 +1,123 @@
+rules_version = '2';
+
+// Regras de segurança do Quadro Branco.
+//
+// A identidade é o e-mail verificado da conta Google. Um quadro guarda a lista
+// de e-mails com acesso (memberEmails) e o papel de cada um (roles). Como as
+// regras leem esses campos direto do documento, a permissão vale mesmo que
+// alguém chame a API por fora do app — esconder botões na tela não é proteção.
+//
+// Publique com:  firebase deploy --only firestore:rules
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null
+        && request.auth.token.email != null
+        && request.auth.token.email_verified == true;
+    }
+
+    function me() {
+      return request.auth.token.email.lower();
+    }
+
+    match /boards/{boardId} {
+
+      function incoming() {
+        return request.resource.data;
+      }
+
+      function current() {
+        return resource.data;
+      }
+
+      function changedKeys() {
+        return incoming().diff(current()).affectedKeys();
+      }
+
+      function memberOf(data) {
+        return signedIn() && me() in data.memberEmails;
+      }
+
+      function roleIn(data) {
+        return data.roles.get(me(), 'viewer');
+      }
+
+      function boardDoc() {
+        return get(/databases/$(database)/documents/boards/$(boardId)).data;
+      }
+
+      function validName(data) {
+        return data.name is string
+          && data.name.size() > 0
+          && data.name.size() <= 40
+          && data.icon is string
+          && data.icon.size() <= 8;
+      }
+
+      // O dono manda no documento, mas não pode transferir a posse nem se
+      // remover do próprio quadro (evita deixar o quadro órfão).
+      function ownerUpdate() {
+        return signedIn()
+          && current().ownerEmail == me()
+          && incoming().ownerEmail == current().ownerEmail
+          && me() in incoming().memberEmails
+          && incoming().roles.get(me(), '') == 'owner'
+          && validName(incoming());
+      }
+
+      // Qualquer membro pode gravar o próprio nome e foto — e só os seus.
+      function profileUpdate() {
+        return memberOf(current())
+          && changedKeys().hasOnly(['profiles', 'updatedAt'])
+          && incoming().profiles.diff(current().get('profiles', {})).affectedKeys().hasOnly([me()]);
+      }
+
+      // Sair do quadro por conta própria (o dono não pode; ele exclui o quadro).
+      function selfLeave() {
+        return memberOf(current())
+          && current().ownerEmail != me()
+          && changedKeys().hasOnly(['memberEmails', 'roles', 'profiles', 'updatedAt'])
+          && !(me() in incoming().memberEmails)
+          && incoming().memberEmails.toSet() == current().memberEmails.toSet().difference([me()].toSet());
+      }
+
+      allow get, list: if memberOf(current());
+
+      allow create: if signedIn()
+        && incoming().ownerEmail == me()
+        && incoming().memberEmails.hasOnly([me()])
+        && incoming().memberEmails.size() == 1
+        && incoming().roles.keys().hasOnly([me()])
+        && incoming().roles.get(me(), '') == 'owner'
+        && incoming().profiles.keys().hasOnly([me()])
+        && validName(incoming());
+
+      allow update: if ownerUpdate() || profileUpdate() || selfLeave();
+
+      allow delete: if signedIn() && current().ownerEmail == me();
+
+      match /items/{itemId} {
+
+        function canEditItems() {
+          return memberOf(boardDoc()) && roleIn(boardDoc()) in ['owner', 'editor'];
+        }
+
+        function validItem(data) {
+          return data.text is string
+            && data.text.size() > 0
+            && data.text.size() <= 200
+            && data.done is bool
+            && data.order is number;
+        }
+
+        allow read: if memberOf(boardDoc());
+        allow create, update: if canEditItems() && validItem(request.resource.data);
+        allow delete: if canEditItems();
+      }
+    }
+
+    // Qualquer outro caminho fica negado por padrão.
+  }
+}
