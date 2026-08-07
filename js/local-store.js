@@ -19,6 +19,7 @@ function sanitizeBoard(board) {
     id: typeof board?.id === 'string' ? board.id : newId(),
     name: typeof board?.name === 'string' ? board.name : 'Sem nome',
     icon: typeof board?.icon === 'string' ? board.icon : '📋',
+    type: board?.type === 'agenda' ? 'agenda' : 'list',
     createdAt: Number(board?.createdAt) || Date.now(),
     items: Array.isArray(board?.items) ? board.items.filter((i) => i && typeof i.text === 'string').map(sanitizeItem) : [],
   };
@@ -30,6 +31,8 @@ function sanitizeItem(item) {
     text: item.text,
     done: Boolean(item.done),
     order: Number(item.order) || Date.now(),
+    date: typeof item.date === 'string' ? item.date : '',
+    time: typeof item.time === 'string' ? item.time : '',
     createdAt: Number(item.createdAt) || Date.now(),
   };
 }
@@ -56,12 +59,12 @@ function migrateFromV1() {
 
   if (old && (Array.isArray(old.tarefas) || Array.isArray(old.desejos))) {
     return [
-      { id: newId(), name: 'Tarefas', icon: '📝', createdAt: base, items: toItems(old.tarefas) },
-      { id: newId(), name: 'Desejos', icon: '🎁', createdAt: base + 1, items: toItems(old.desejos) },
+      { id: newId(), name: 'Tarefas', icon: '📝', type: 'list', createdAt: base, items: toItems(old.tarefas) },
+      { id: newId(), name: 'Desejos', icon: '🎁', type: 'list', createdAt: base + 1, items: toItems(old.desejos) },
     ];
   }
 
-  return [{ id: newId(), name: 'Tarefas', icon: '📝', createdAt: base, items: [] }];
+  return [{ id: newId(), name: 'Tarefas', icon: '📝', type: 'list', createdAt: base, items: [] }];
 }
 
 export function createLocalStore() {
@@ -87,6 +90,7 @@ export function createLocalStore() {
       id: b.id,
       name: b.name,
       icon: b.icon,
+      type: b.type || 'list',
       createdAt: b.createdAt,
       ownerEmail: null,
       memberEmails: [],
@@ -142,8 +146,8 @@ export function createLocalStore() {
       };
     },
 
-    async createBoard({ name, icon }) {
-      const created = { id: newId(), name, icon, createdAt: monotonicNow(), items: [] };
+    async createBoard({ name, icon, type }) {
+      const created = { id: newId(), name, icon, type: type === 'agenda' ? 'agenda' : 'list', createdAt: monotonicNow(), items: [] };
       state.boards.push(created);
       commit();
       return created.id;
@@ -162,11 +166,19 @@ export function createLocalStore() {
       commit();
     },
 
-    async addItem(boardId, text) {
+    async addItem(boardId, text, extra = {}) {
       const b = board(boardId);
       if (!b) return;
       const now = monotonicNow();
-      b.items.push({ id: newId(), text, done: false, order: now, createdAt: now });
+      b.items.push({
+        id: newId(),
+        text,
+        done: false,
+        order: Number.isFinite(extra.order) ? extra.order : now,
+        date: typeof extra.date === 'string' ? extra.date : '',
+        time: typeof extra.time === 'string' ? extra.time : '',
+        createdAt: now,
+      });
       commit(boardId);
     },
 
@@ -175,6 +187,9 @@ export function createLocalStore() {
       if (!item) return;
       if (typeof patch.text === 'string') item.text = patch.text;
       if (typeof patch.done === 'boolean') item.done = patch.done;
+      if (typeof patch.date === 'string') item.date = patch.date;
+      if (typeof patch.time === 'string') item.time = patch.time;
+      if (Number.isFinite(patch.order)) item.order = patch.order;
       commit(boardId);
     },
 
@@ -204,7 +219,8 @@ export function createLocalStore() {
       return state.boards.map((b) => ({
         name: b.name,
         icon: b.icon,
-        items: sortItems(b.items).map(({ text, done, order }) => ({ text, done, order })),
+        type: b.type || 'list',
+        items: sortItems(b.items).map(({ text, done, order, date, time }) => ({ text, done, order, date, time })),
       }));
     },
   };

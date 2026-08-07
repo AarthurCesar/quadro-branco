@@ -23,6 +23,84 @@ export function normalizeEmail(email) {
   return String(email || '').trim().toLowerCase();
 }
 
+/* ---------------------------------------------------------------- Datas
+ * Datas de agenda são guardadas como texto 'AAAA-MM-DD' e a hora como 'HH:MM',
+ * sempre montados a partir dos componentes locais — nunca de UTC — para o dia
+ * escolhido não "escorregar" um dia por causa do fuso.
+ */
+
+const WEEKDAYS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+const WEEKDAYS_LONG = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
+const MONTHS = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho',
+  'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+
+const pad2 = (n) => String(n).padStart(2, '0');
+
+export function toISODate(date) {
+  return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
+}
+
+export function todayISO() {
+  return toISODate(new Date());
+}
+
+/** Converte 'AAAA-MM-DD' em Date local (meia-noite). */
+export function parseISO(iso) {
+  const [y, m, d] = String(iso || '').split('-').map(Number);
+  return new Date(y || 1970, (m || 1) - 1, d || 1);
+}
+
+/** Timestamp do compromisso — usado como `order` para ordenar por data e hora. */
+export function eventOrder(iso, time) {
+  const [y, mo, d] = String(iso || '').split('-').map(Number);
+  const [h, mi] = String(time || '00:00').split(':').map(Number);
+  return new Date(y || 1970, (mo || 1) - 1, d || 1, h || 0, mi || 0).getTime();
+}
+
+export function isValidISODate(iso) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(String(iso || ''));
+}
+
+/** Matriz de semanas (começando no domingo) cobrindo o mês inteiro. */
+export function monthMatrix(year, month) {
+  const first = new Date(year, month, 1);
+  const start = new Date(year, month, 1 - first.getDay());
+  const weeks = [];
+  const cursor = new Date(start);
+  for (let w = 0; w < 6; w += 1) {
+    const week = [];
+    for (let d = 0; d < 7; d += 1) {
+      week.push({
+        iso: toISODate(cursor),
+        day: cursor.getDate(),
+        inMonth: cursor.getMonth() === month,
+      });
+      cursor.setDate(cursor.getDate() + 1);
+    }
+    weeks.push(week);
+    if (cursor.getMonth() !== month && w >= 4) break;
+  }
+  return weeks;
+}
+
+export const weekdayNames = () => WEEKDAYS;
+
+export function formatMonthYear(year, month) {
+  const name = MONTHS[month] || '';
+  return `${name.charAt(0).toUpperCase()}${name.slice(1)} de ${year}`;
+}
+
+/** Ex.: "Hoje, 6 de agosto" / "Segunda, 7 de agosto". */
+export function formatDayLong(iso) {
+  const date = parseISO(iso);
+  const label = iso === todayISO() ? 'Hoje' : capitalize(WEEKDAYS_LONG[date.getDay()]);
+  return `${label}, ${date.getDate()} de ${MONTHS[date.getMonth()]}`;
+}
+
+function capitalize(text) {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 export function initialOf(text) {
   return (String(text || '?').trim()[0] || '?').toUpperCase();
 }

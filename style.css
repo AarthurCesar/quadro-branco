@@ -448,6 +448,173 @@ h1 { margin: 0; font-size: 1.3rem; letter-spacing: -0.02em; }
 
 .hint { margin: 16px 8px 0; text-align: center; font-size: 0.78rem; color: var(--muted); }
 
+/* ---------- Agenda ---------- */
+
+.cal-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.cal-label { flex: 1; min-width: 0; font-size: 1rem; text-align: center; }
+
+.cal-nav {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 1.2rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.cal-nav:hover { border-color: var(--accent); color: var(--accent); }
+.cal-head .link-btn { flex: none; }
+
+.cal-weekdays,
+.cal-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+}
+
+.cal-weekdays {
+  margin-bottom: 4px;
+  text-align: center;
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--muted);
+}
+
+.cal-day {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.cal-day:hover { border-color: var(--accent); }
+.cal-day.cal-out { color: var(--muted); background: transparent; opacity: 0.55; }
+.cal-day.cal-today { font-weight: 800; color: var(--accent); }
+
+.cal-day.cal-selected {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.cal-dot {
+  position: absolute;
+  bottom: 5px;
+  left: 50%;
+  transform: translateX(-50%);
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 0.6rem;
+  font-weight: 700;
+  line-height: 15px;
+}
+
+.cal-day.cal-selected .cal-dot { background: #fff; color: var(--accent); }
+
+.agenda-day { margin-top: 18px; }
+
+.agenda-day-title {
+  margin: 0 0 12px;
+  font-size: 0.95rem;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.agenda-form {
+  display: grid;
+  grid-template-columns: auto auto 1fr auto;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.agenda-form input {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  min-width: 0;
+}
+
+.agenda-form input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+@media (max-width: 480px) {
+  .agenda-form { grid-template-columns: auto 1fr; }
+  .agenda-form .agenda-text { grid-column: 1 / -1; }
+  .agenda-form .composer-btn { grid-column: 1 / -1; }
+}
+
+.agenda-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+
+.event {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 8px 10px 10px;
+  border-radius: var(--radius-sm);
+  transition: background 0.15s ease;
+}
+
+.event:hover { background: var(--surface-2); }
+
+.event .box { width: 22px; height: 22px; }
+.event.done .box { background: var(--accent); border-color: var(--accent); }
+.event.done .box::after { opacity: 1; transform: rotate(-45deg) scale(1); }
+
+.event-time {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  font-size: 0.82rem;
+  color: var(--accent);
+}
+
+input.event-time {
+  width: 92px;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+}
+
+input.event-time:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+
+.event.done .text { color: var(--muted); text-decoration: line-through; }
+.event:hover .del, .event .del:focus-visible { opacity: 1; }
+
 /* ---------- Diálogos ---------- */
 
 .dialog {
@@ -482,6 +649,36 @@ h1 { margin: 0; font-size: 1.3rem; letter-spacing: -0.02em; }
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
+
+.type-field { border: none; margin: 0 0 14px; padding: 0; }
+
+.type-field legend {
+  padding: 0;
+  margin-bottom: 6px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.type-choice { display: flex; gap: 8px; }
+.type-option { flex: 1; cursor: pointer; }
+.type-option input { position: absolute; opacity: 0; width: 0; height: 0; }
+
+.type-card {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  font-weight: 600;
+}
+
+.type-emoji { font-size: 1.1rem; }
+.type-option input:checked + .type-card { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.type-option input:focus-visible + .type-card { box-shadow: 0 0 0 3px var(--accent-soft); }
 
 .emoji-field { border: none; margin: 0 0 14px; padding: 0; }
 

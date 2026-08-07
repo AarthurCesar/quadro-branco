@@ -38,6 +38,7 @@ export function createCloudStore({ db, dbMod }, user) {
       id: snap.id,
       name: data.name || 'Sem nome',
       icon: data.icon || '📋',
+      type: data.type === 'agenda' ? 'agenda' : 'list',
       createdAt: Number(data.createdAt) || 0,
       ownerEmail: data.ownerEmail || '',
       memberEmails,
@@ -55,6 +56,8 @@ export function createCloudStore({ db, dbMod }, user) {
       text: typeof data.text === 'string' ? data.text : '',
       done: Boolean(data.done),
       order: Number(data.order) || 0,
+      date: typeof data.date === 'string' ? data.date : '',
+      time: typeof data.time === 'string' ? data.time : '',
       createdAt: Number(data.createdAt) || 0,
     };
   }
@@ -81,10 +84,11 @@ export function createCloudStore({ db, dbMod }, user) {
       );
     },
 
-    async createBoard({ name, icon }) {
+    async createBoard({ name, icon, type }) {
       const created = await addDoc(boardsRef, {
         name,
         icon,
+        type: type === 'agenda' ? 'agenda' : 'list',
         ownerEmail: me,
         memberEmails: [me],
         roles: { [me]: 'owner' },
@@ -113,12 +117,14 @@ export function createCloudStore({ db, dbMod }, user) {
       await deleteDoc(boardRef(boardId));
     },
 
-    async addItem(boardId, text) {
+    async addItem(boardId, text, extra = {}) {
       const now = monotonicNow();
       await addDoc(itemsRef(boardId), {
         text,
         done: false,
-        order: now,
+        order: Number.isFinite(extra.order) ? extra.order : now,
+        date: typeof extra.date === 'string' ? extra.date : '',
+        time: typeof extra.time === 'string' ? extra.time : '',
         createdAt: now,
         createdBy: me,
         updatedAt: now,
@@ -130,6 +136,9 @@ export function createCloudStore({ db, dbMod }, user) {
       const data = { updatedAt: Date.now(), updatedBy: me };
       if (typeof patch.text === 'string') data.text = patch.text;
       if (typeof patch.done === 'boolean') data.done = patch.done;
+      if (typeof patch.date === 'string') data.date = patch.date;
+      if (typeof patch.time === 'string') data.time = patch.time;
+      if (Number.isFinite(patch.order)) data.order = patch.order;
       await updateDoc(doc(db, 'boards', boardId, 'items', itemId), data);
     },
 
@@ -142,6 +151,8 @@ export function createCloudStore({ db, dbMod }, user) {
         text: item.text,
         done: item.done,
         order: item.order,
+        date: typeof item.date === 'string' ? item.date : '',
+        time: typeof item.time === 'string' ? item.time : '',
         createdAt: item.createdAt || item.order,
         createdBy: me,
         updatedAt: Date.now(),
@@ -211,7 +222,7 @@ export function createCloudStore({ db, dbMod }, user) {
     /** Copia os quadros do modo local para a conta. */
     async importBoards(boards) {
       for (const board of boards) {
-        const id = await this.createBoard({ name: board.name, icon: board.icon });
+        const id = await this.createBoard({ name: board.name, icon: board.icon, type: board.type });
         for (let i = 0; i < board.items.length; i += 400) {
           const batch = writeBatch(db);
           for (const item of board.items.slice(i, i + 400)) {
@@ -219,6 +230,8 @@ export function createCloudStore({ db, dbMod }, user) {
               text: item.text,
               done: item.done,
               order: item.order,
+              date: typeof item.date === 'string' ? item.date : '',
+              time: typeof item.time === 'string' ? item.time : '',
               createdAt: item.order,
               createdBy: me,
               updatedAt: Date.now(),

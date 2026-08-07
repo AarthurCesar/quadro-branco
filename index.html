@@ -71,6 +71,34 @@
           <span id="count" class="count"></span>
           <button id="btn-clear" class="link-btn" type="button">Limpar concluídos</button>
         </footer>
+
+        <!-- Agenda (quadros do tipo calendário) -->
+        <div id="agenda" class="agenda" hidden>
+          <div class="cal-head">
+            <button id="cal-prev" class="cal-nav" type="button" aria-label="Mês anterior">‹</button>
+            <strong id="cal-label" class="cal-label" aria-live="polite"></strong>
+            <button id="cal-next" class="cal-nav" type="button" aria-label="Próximo mês">›</button>
+            <button id="cal-today" class="link-btn" type="button">Hoje</button>
+          </div>
+
+          <div id="cal-weekdays" class="cal-weekdays" aria-hidden="true"></div>
+          <div id="cal-grid" class="cal-grid" role="grid" aria-label="Calendário do mês"></div>
+
+          <div class="agenda-day">
+            <h3 id="agenda-day-title" class="agenda-day-title"></h3>
+
+            <form id="agenda-form" class="agenda-form" autocomplete="off">
+              <input id="agenda-date" class="agenda-date" type="date" aria-label="Data do compromisso">
+              <input id="agenda-time" class="agenda-time" type="time" aria-label="Horário">
+              <input id="agenda-text" class="agenda-text" type="text" maxlength="200"
+                     placeholder="O que fazer neste dia…" aria-label="Descrição do compromisso">
+              <button class="composer-btn" type="submit">Adicionar</button>
+            </form>
+
+            <ul id="agenda-list" class="agenda-list" aria-label="Compromissos do dia"></ul>
+            <p id="agenda-empty" class="empty">Nenhum compromisso neste dia.</p>
+          </div>
+        </div>
       </section>
 
       <section class="panel placeholder" id="no-boards" hidden>
@@ -90,6 +118,20 @@
   <dialog id="dlg-board" class="dialog">
     <form method="dialog" id="form-board">
       <h3 id="dlg-board-title">Novo quadro</h3>
+
+      <fieldset id="type-field" class="type-field">
+        <legend>Tipo</legend>
+        <div class="type-choice">
+          <label class="type-option">
+            <input type="radio" name="board-type" value="list" checked>
+            <span class="type-card"><span class="type-emoji" aria-hidden="true">📝</span>Lista</span>
+          </label>
+          <label class="type-option">
+            <input type="radio" name="board-type" value="agenda">
+            <span class="type-card"><span class="type-emoji" aria-hidden="true">📅</span>Agenda</span>
+          </label>
+        </div>
+      </fieldset>
 
       <label class="field">
         <span>Nome</span>

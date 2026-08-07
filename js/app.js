@@ -1,9 +1,13 @@
-import { $, toast, describeError, initialOf, normalizeEmail } from './util.js';
+import {
+  $, toast, describeError, initialOf, normalizeEmail,
+  todayISO, parseISO, toISODate, eventOrder, isValidISODate,
+  monthMatrix, weekdayNames, formatMonthYear, formatDayLong,
+} from './util.js';
 import { createLocalStore } from './local-store.js';
 import { createCloudStore } from './cloud-store.js';
 import { isConfigured, loadFirebase, signIn, signOutUser, watchUser } from './firebase.js';
 
-const EMOJIS = ['📝', '🎁', '🛒', '🏠', '💼', '✈️', '📚', '💪', '🍽️', '🎬', '💡', '🎯'];
+const EMOJIS = ['📝', '📅', '🎁', '🛒', '🏠', '💼', '✈️', '📚', '💪', '🍽️', '🎬', '💡'];
 const ROLE_LABEL = { owner: 'Dono', editor: 'Pode editar', viewer: 'Somente leitura' };
 
 const app = {
@@ -22,6 +26,8 @@ const app = {
   unsubItems: null,
   boardDialogMode: 'create',
   pickedEmoji: EMOJIS[0],
+  calSelected: null,
+  calMonth: null,
 };
 
 const activeKey = () => `quadro-branco:active:${app.mode}`;
@@ -78,14 +84,15 @@ function syncItemsSubscription() {
   app.unsubItems = null;
   app.items = [];
   app.subscribedId = app.activeId;
+  app.calSelected = null;
+  app.calMonth = null;
   if (!app.activeId) return;
 
   app.unsubItems = app.store.onItems(
     app.activeId,
     (items) => {
       app.items = items;
-      renderItems();
-      renderFooter();
+      renderContent();
     },
     (err) => {
       console.error(err);
@@ -208,12 +215,31 @@ function renderPanel() {
   }
 
   const editable = canEdit();
-  $('composer').hidden = !editable;
+  const isAgenda = board.type === 'agenda';
+
+  $('agenda').hidden = !isAgenda;
+  $('list').hidden = isAgenda;
+  $('composer').hidden = isAgenda || !editable;
   $('readonly-note').hidden = editable;
   $('btn-board-edit').hidden = board.myRole !== 'owner';
 
-  renderItems();
-  renderFooter();
+  if (isAgenda) {
+    $('empty').hidden = true;
+    $('footer').hidden = true;
+  }
+
+  renderContent();
+}
+
+/** Decide entre a visão de lista e a visão de agenda do quadro ativo. */
+function renderContent() {
+  const board = activeBoard();
+  if (board && board.type === 'agenda') {
+    renderAgenda();
+  } else {
+    renderItems();
+    renderFooter();
+  }
 }
 
 function renderItems() {
@@ -308,7 +334,7 @@ function startEditing(li, item) {
     }
     if (app.pendingItemsRender || !keepChanges || !next || next === item.text) {
       app.pendingItemsRender = false;
-      renderItems();
+      renderContent();
     }
   };
 
@@ -348,6 +374,190 @@ function selectBoard(id) {
   }
 }
 
+/* ----------------------------------------------------------------- Agenda */
+
+function ensureCalState() {
+  if (!app.calSelected || !isValidISODate(app.calSelected)) app.calSelected = todayISO();
+  if (!app.calMonth) {
+    const d = parseISO(app.calSelected);
+    app.calMonth = { year: d.getFullYear(), month: d.getMonth() };
+  }
+}
+
+function renderAgenda() {
+  if (app.editingId) {
+    app.pendingItemsRender = true;
+    return;
+  }
+  ensureCalState();
+  renderCalendar();
+  renderAgendaDay();
+}
+
+function renderCalendar() {
+  const { year, month } = app.calMonth;
+  $('cal-label').textContent = formatMonthYear(year, month);
+
+  const wk = $('cal-weekdays');
+  if (!wk.dataset.filled) {
+    for (const name of weekdayNames()) {
+      const cell = document.createElement('span');
+      cell.textContent = name;
+      wk.append(cell);
+    }
+    wk.dataset.filled = '1';
+  }
+
+  const counts = new Map();
+  for (const item of app.items) {
+    if (isValidISODate(item.date)) counts.set(item.date, (counts.get(item.date) || 0) + 1);
+  }
+
+  const grid = $('cal-grid');
+  grid.textContent = '';
+  const today = todayISO();
+
+  for (const week of monthMatrix(year, month)) {
+    for (const cell of week) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'cal-day';
+      btn.setAttribute('role', 'gridcell');
+      if (!cell.inMonth) btn.classList.add('cal-out');
+      if (cell.iso === today) btn.classList.add('cal-today');
+      if (cell.iso === app.calSelected) btn.classList.add('cal-selected');
+
+      const num = document.createElement('span');
+      num.className = 'cal-num';
+      num.textContent = cell.day;
+      btn.append(num);
+
+      const n = counts.get(cell.iso) || 0;
+      if (n > 0) {
+        const dot = document.createElement('span');
+        dot.className = 'cal-dot';
+        dot.textContent = n > 1 ? String(n) : '';
+        btn.append(dot);
+        btn.setAttribute('aria-label', `${cell.day}: ${n} compromisso${n === 1 ? '' : 's'}`);
+      }
+
+      btn.addEventListener('click', () => {
+        app.calSelected = cell.iso;
+        const d = parseISO(cell.iso);
+        app.calMonth = { year: d.getFullYear(), month: d.getMonth() };
+        renderCalendar();
+        renderAgendaDay();
+      });
+
+      grid.append(btn);
+    }
+  }
+}
+
+function renderAgendaDay() {
+  const editable = canEdit();
+  $('agenda-day-title').textContent = formatDayLong(app.calSelected);
+  $('agenda-form').hidden = !editable;
+
+  const dateInput = $('agenda-date');
+  if (document.activeElement !== dateInput) dateInput.value = app.calSelected;
+
+  const events = app.items.filter((item) => item.date === app.calSelected);
+  const list = $('agenda-list');
+  list.textContent = '';
+  for (const event of events) list.append(buildEvent(event, editable));
+  $('agenda-empty').hidden = events.length > 0;
+}
+
+function buildEvent(item, editable) {
+  const li = document.createElement('li');
+  li.className = item.done ? 'event done' : 'event';
+  li.dataset.id = item.id;
+
+  const label = document.createElement('label');
+  label.className = 'check';
+  const checkbox = document.createElement('input');
+  checkbox.type = 'checkbox';
+  checkbox.checked = item.done;
+  checkbox.disabled = !editable;
+  checkbox.setAttribute('aria-label', item.text);
+  checkbox.addEventListener('change', () => {
+    run(app.store.updateItem(app.activeId, item.id, { done: checkbox.checked }));
+  });
+  const box = document.createElement('span');
+  box.className = 'box';
+  box.setAttribute('aria-hidden', 'true');
+  label.append(checkbox, box);
+
+  let timeEl;
+  if (editable) {
+    timeEl = document.createElement('input');
+    timeEl.type = 'time';
+    timeEl.className = 'event-time';
+    timeEl.value = item.time || '';
+    timeEl.setAttribute('aria-label', 'Horário');
+    timeEl.addEventListener('change', () => {
+      const time = timeEl.value || '';
+      run(app.store.updateItem(app.activeId, item.id, { time, order: eventOrder(item.date, time) }));
+    });
+  } else {
+    timeEl = document.createElement('span');
+    timeEl.className = 'event-time';
+    timeEl.textContent = item.time || '—';
+  }
+
+  const text = document.createElement('span');
+  text.className = 'text';
+  text.textContent = item.text;
+  if (editable) {
+    text.title = 'Toque duas vezes para editar';
+    text.addEventListener('dblclick', () => startEditing(li, item));
+  }
+
+  li.append(label, timeEl, text);
+
+  if (editable) {
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'del';
+    del.textContent = '×';
+    del.setAttribute('aria-label', `Remover "${item.text}"`);
+    del.addEventListener('click', () => removeItem(item));
+    li.append(del);
+  }
+
+  return li;
+}
+
+async function addEvent(event) {
+  event.preventDefault();
+  if (!canEdit() || !app.activeId) return;
+
+  const text = $('agenda-text').value.trim();
+  const date = $('agenda-date').value || app.calSelected;
+  const time = $('agenda-time').value || '';
+  if (!text || !isValidISODate(date)) return;
+
+  $('agenda-text').value = '';
+  $('agenda-time').value = '';
+
+  app.calSelected = date;
+  const d = parseISO(date);
+  app.calMonth = { year: d.getFullYear(), month: d.getMonth() };
+  renderCalendar();
+  renderAgendaDay();
+
+  await run(app.store.addItem(app.activeId, text, { date, time, order: eventOrder(date, time) }));
+  $('agenda-text').focus();
+}
+
+function shiftMonth(delta) {
+  ensureCalState();
+  const d = new Date(app.calMonth.year, app.calMonth.month + delta, 1);
+  app.calMonth = { year: d.getFullYear(), month: d.getMonth() };
+  renderCalendar();
+}
+
 /* --------------------------------------------------------- Quadro: diálogo */
 
 function buildEmojiPicker() {
@@ -370,10 +580,22 @@ function buildEmojiPicker() {
   }
 }
 
+function selectedBoardType() {
+  return document.querySelector('input[name="board-type"]:checked')?.value === 'agenda' ? 'agenda' : 'list';
+}
+
 function openBoardDialog(mode) {
   const board = activeBoard();
   app.boardDialogMode = mode;
-  app.pickedEmoji = mode === 'edit' && board ? board.icon : EMOJIS[0];
+  const editingAgenda = mode === 'edit' && board ? board.type === 'agenda' : false;
+
+  // O tipo só é escolhido na criação; um quadro existente não muda de tipo.
+  $('type-field').hidden = mode === 'edit';
+  const typeValue = editingAgenda ? 'agenda' : 'list';
+  const radio = document.querySelector(`input[name="board-type"][value="${typeValue}"]`);
+  if (radio) radio.checked = true;
+
+  app.pickedEmoji = mode === 'edit' && board ? board.icon : (typeValue === 'agenda' ? '📅' : EMOJIS[0]);
 
   $('dlg-board-title').textContent = mode === 'edit' ? 'Editar quadro' : 'Novo quadro';
   $('board-name').value = mode === 'edit' && board ? board.name : '';
@@ -394,7 +616,7 @@ async function submitBoardDialog() {
   }
 
   try {
-    const id = await app.store.createBoard({ name, icon: app.pickedEmoji });
+    const id = await app.store.createBoard({ name, icon: app.pickedEmoji, type: selectedBoardType() });
     app.activeId = id;
     localStorage.setItem(activeKey(), id);
     syncItemsSubscription();
@@ -663,6 +885,26 @@ function bindUi() {
   $('btn-board-edit').addEventListener('click', () => openBoardDialog('edit'));
   $('form-board').addEventListener('submit', () => submitBoardDialog());
   $('board-delete').addEventListener('click', deleteActiveBoard);
+
+  // Ao alternar o tipo, sugere o ícone padrão correspondente.
+  for (const radio of document.querySelectorAll('input[name="board-type"]')) {
+    radio.addEventListener('change', () => {
+      if (radio.value === 'agenda' && app.pickedEmoji === EMOJIS[0]) app.pickedEmoji = '📅';
+      else if (radio.value === 'list' && app.pickedEmoji === '📅') app.pickedEmoji = EMOJIS[0];
+      buildEmojiPicker();
+    });
+  }
+
+  $('agenda-form').addEventListener('submit', addEvent);
+  $('cal-prev').addEventListener('click', () => shiftMonth(-1));
+  $('cal-next').addEventListener('click', () => shiftMonth(1));
+  $('cal-today').addEventListener('click', () => {
+    app.calSelected = todayISO();
+    const d = parseISO(app.calSelected);
+    app.calMonth = { year: d.getFullYear(), month: d.getMonth() };
+    renderCalendar();
+    renderAgendaDay();
+  });
 
   $('btn-members').addEventListener('click', openMembersDialog);
   $('form-invite').addEventListener('submit', submitInvite);
