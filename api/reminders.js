@@ -37,6 +37,17 @@ function reminderAt(item, lead, tz) {
   return { at, due, hasTime };
 }
 
+/** "Começa em 2 min", "Começa em 1 h 20 min", "Começa agora" ou "Começou há 5 min". */
+function describeCountdown(msUntil) {
+  const minutes = Math.round(msUntil / 60000);
+  if (minutes < 0) return `Começou há ${-minutes} min`;
+  if (minutes === 0) return 'Começa agora';
+  if (minutes < 60) return `Começa em ${minutes} min`;
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return m ? `Começa em ${h} h ${m} min` : `Começa em ${h} h`;
+}
+
 function describeWhen(item, now, tz, hasTime) {
   const today = isoInZone(now, tz);
   const tomorrow = isoInZone(now + DAY, tz);
@@ -112,7 +123,7 @@ export default async function handler(req, res) {
           // passou. Inclui o caso de um compromisso criado com menos
           // antecedência do que a escolhida (ex.: daqui a 5 min, aviso de 15).
           if (due > now || at < now - WINDOW_MS) continue;
-          jobs.push({ sub, board, boardId: boardDoc.id, item, tz, lead, hasTime });
+          jobs.push({ sub, board, boardId: boardDoc.id, item, tz, lead, hasTime, at });
         }
       }
     }
@@ -120,7 +131,7 @@ export default async function handler(req, res) {
 
   const deadSubs = new Set();
   for (const job of jobs) {
-    const { sub, board, boardId, item, tz, lead, hasTime } = job;
+    const { sub, board, boardId, item, tz, lead, hasTime, at } = job;
     if (deadSubs.has(sub.id)) continue;
     const tag = `qb:${boardId}:${item.id}:${item.date}:${item.time || ''}`;
     const logId = createHash('sha256').update(`${sub.id}|${tag}|${lead}`).digest('hex').slice(0, 40);
@@ -135,7 +146,12 @@ export default async function handler(req, res) {
 
     const payload = JSON.stringify({
       title: `${board.icon || '📅'} ${item.text}`,
-      body: `${describeWhen(item, now, tz, hasTime)} · ${board.name || 'Agenda'}`,
+      // Com horário e menos de um dia pela frente, diz quanto falta.
+      body: [
+        hasTime && at - now < DAY ? describeCountdown(at - now) : '',
+        describeWhen(item, now, tz, hasTime),
+        board.name || 'Agenda',
+      ].filter(Boolean).join(' · '),
       tag,
       url: '/',
       boardId,

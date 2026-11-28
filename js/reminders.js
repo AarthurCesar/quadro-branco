@@ -104,6 +104,17 @@ export function reminderTag(boardId, item) {
   return `qb:${boardId}:${item.id}:${item.date}:${item.time || ''}`;
 }
 
+/** "Começa em 2 min", "Começa em 1 h 20 min", "Começa agora" ou "Começou há 5 min". */
+function describeCountdown(msUntil) {
+  const minutes = Math.round(msUntil / 60000);
+  if (minutes < 0) return `Começou há ${-minutes} min`;
+  if (minutes === 0) return 'Começa agora';
+  if (minutes < 60) return `Começa em ${minutes} min`;
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return m ? `Começa em ${h} h ${m} min` : `Começa em ${h} h`;
+}
+
 function describeWhen(item) {
   const hasTime = /^\d{2}:\d{2}$/.test(item.time);
   const today = new Date();
@@ -148,7 +159,13 @@ async function showReminder(board, item) {
   markFired(tag);
   const title = `${board.icon || '📅'} ${item.text}`;
   const options = {
-    body: `${describeWhen(item)} · ${board.name}`,
+    // Com horário e menos de um dia pela frente, diz quanto falta.
+    body: [
+      /^\d{2}:\d{2}$/.test(item.time) && eventInstant(item) - Date.now() < 24 * 60 * 60 * 1000
+        ? describeCountdown(eventInstant(item) - Date.now()) : '',
+      describeWhen(item),
+      board.name,
+    ].filter(Boolean).join(' · '),
     tag,
     icon: 'icons/icon-192.png',
     badge: 'icons/favicon.png',
