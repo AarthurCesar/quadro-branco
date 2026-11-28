@@ -1,7 +1,7 @@
 /* Service Worker do Quadro Branco — app shell offline. */
 
 // Mude a versão a cada publicação para o navegador trocar o cache antigo.
-const CACHE = 'quadro-branco-v3';
+const CACHE = 'quadro-branco-v4';
 const SDK_PREFIX = 'https://www.gstatic.com/firebasejs/';
 
 const APP_SHELL = [
@@ -15,6 +15,7 @@ const APP_SHELL = [
   './js/firebase.js',
   './js/local-store.js',
   './js/cloud-store.js',
+  './js/reminders.js',
   './icons/favicon.png',
   './icons/icon-192.png',
   './icons/icon-512.png',
@@ -51,6 +52,9 @@ self.addEventListener('fetch', (event) => {
   // passa direto: são chamadas dinâmicas e o próprio SDK cuida do offline.
   if (!sameOrigin && !isSdk) return;
 
+  // Funções do servidor (api/) são sempre dinâmicas.
+  if (sameOrigin && url.pathname.startsWith('/api/')) return;
+
   // SDK do Firebase: a URL tem a versão, então o conteúdo nunca muda. Cache
   // primeiro — é o que permite abrir o app offline já logado.
   if (isSdk) {
@@ -81,5 +85,39 @@ self.addEventListener('fetch', (event) => {
         return response;
       })
       .catch(() => caches.match(cacheKey).then((cached) => cached || Response.error()))
+  );
+});
+
+/* ---------- Lembretes da agenda (Web Push) ---------- */
+
+// O servidor (api/reminders.js) envia { title, body, tag, url, boardId }.
+self.addEventListener('push', (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch {
+    data = { body: event.data ? event.data.text() : '' };
+  }
+  event.waitUntil(
+    self.registration.showNotification(data.title || 'Quadro Branco', {
+      body: data.body || 'Você tem um compromisso.',
+      // Mesma tag do lembrete local: se os dois chegarem, aparece um só.
+      tag: data.tag || 'qb:push',
+      icon: 'icons/icon-192.png',
+      badge: 'icons/favicon.png',
+      data: { url: data.url || './', boardId: data.boardId || '' },
+    })
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const target = new URL(event.notification.data?.url || './', self.registration.scope).href;
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
+      const open = windows.find((w) => w.url.startsWith(self.registration.scope));
+      if (open) return open.focus();
+      return self.clients.openWindow(target);
+    })
   );
 });

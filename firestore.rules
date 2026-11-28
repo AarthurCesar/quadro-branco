@@ -118,6 +118,32 @@ service cloud.firestore {
       }
     }
 
+    // Inscrições de push dos aparelhos (lembretes da agenda). Cada pessoa só
+    // grava e apaga as próprias; quem lê tudo é a função do servidor, que usa
+    // a conta de serviço e não passa por estas regras.
+    match /pushSubs/{subId} {
+      function validSub(data) {
+        return data.keys().hasOnly(['email', 'uid', 'endpoint', 'p256dh', 'auth', 'tz', 'lead', 'updatedAt'])
+          && data.email == me()
+          && data.uid == request.auth.uid
+          && data.endpoint is string
+          && data.endpoint.size() < 1000
+          && data.endpoint.matches('https://.*')
+          && data.p256dh is string
+          && data.p256dh.size() < 200
+          && data.auth is string
+          && data.auth.size() < 100
+          && data.tz is string
+          && data.tz.size() < 64
+          && data.lead is number
+          && data.lead >= 0
+          && data.lead <= 1440;
+      }
+
+      allow read, delete: if signedIn() && resource.data.email == me();
+      allow create, update: if signedIn() && validSub(request.resource.data);
+    }
+
     // Qualquer outro caminho fica negado por padrão.
   }
 }
