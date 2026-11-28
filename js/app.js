@@ -6,6 +6,7 @@ import {
 import { createLocalStore } from './local-store.js';
 import { createCloudStore } from './cloud-store.js';
 import { isConfigured, loadFirebase, signIn, signOutUser, watchUser } from './firebase.js';
+import { setupReminders, useRemindersStore, beforeSignOut } from './reminders.js';
 
 const EMOJIS = [
   '📝', '📅', '🛒', '🏠', '💼', '✈️', '🎁', '📚', '💪', '🍽️', '🎬', '💡',
@@ -1364,17 +1365,20 @@ async function handleUser(user) {
 
   if (!user) {
     useStore(app.localStore, 'local');
+    useRemindersStore(app.localStore, 'local');
     return;
   }
 
   try {
     const fb = await loadFirebase();
     useStore(createCloudStore(fb, user), 'cloud');
+    useRemindersStore(app.store, 'cloud', user, fb);
     maybeOfferImport(user);
   } catch (err) {
     console.error(err);
     toast(describeError(err));
     useStore(app.localStore, 'local');
+    useRemindersStore(app.localStore, 'local');
   }
 }
 
@@ -1522,6 +1526,7 @@ function bindUi() {
   $('btn-account').addEventListener('click', openAccountDialog);
   $('btn-signout').addEventListener('click', async () => {
     $('dlg-account').close();
+    await beforeSignOut();
     await run(signOutUser());
   });
 
@@ -1564,9 +1569,11 @@ function start() {
   bindUi();
   setupInstall();
   registerServiceWorker();
+  setupReminders();
 
   app.localStore = createLocalStore();
   useStore(app.localStore, 'local');
+  useRemindersStore(app.localStore, 'local');
 
   watchUser(handleUser).catch((err) => {
     // Sem rede na primeira visita o SDK de login não carrega; o modo local segue normal.

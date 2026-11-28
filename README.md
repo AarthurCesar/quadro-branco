@@ -106,6 +106,65 @@ não autorizam nada sozinhos. Quem protege os dados são as regras do Firestore.
 
 ---
 
+## 🔔 Lembretes da Agenda
+
+O sino 🔔 no topo liga os avisos dos compromissos das agendas e define a antecedência
+(na hora, 5, 15 ou 30 minutos, 1 ou 2 horas, ou 1 dia antes). Compromissos sem horário são
+avisados às 8h do dia.
+
+Os avisos funcionam em duas camadas:
+
+| | **Com o app aberto** | **Com o app fechado** |
+|---|:---:|:---:|
+| Modo local | ✅ | — |
+| Modo conta | ✅ | ✅ (depois da configuração abaixo) |
+
+Com o app aberto, o próprio navegador agenda o aviso. Para avisar com o app fechado, o
+aparelho se inscreve para receber **Web Push** e uma função no servidor (`api/reminders.js`,
+na Vercel) envia o aviso na hora certa. No iPhone, o push só funciona com o app instalado na
+tela de início (iOS 16.4 ou mais novo).
+
+### Ativando o envio com o app fechado
+
+Tudo é feito pelo navegador, sem mexer no código:
+
+1. **Chaves do push (VAPID).** Gere um par de chaves em um destes jeitos:
+   `npx web-push generate-vapid-keys` no terminal, ou um gerador online de "VAPID keys".
+2. **Conta de serviço do Firebase.** No console do Firebase, abra **Configurações do projeto →
+   Contas de serviço → Gerar nova chave privada**. Baixa um arquivo `.json`; guarde-o com
+   cuidado e não o coloque no repositório.
+3. **Variáveis na Vercel.** Em **Project → Settings → Environment Variables**, crie:
+
+   | Nome | Valor |
+   |---|---|
+   | `VAPID_PUBLIC_KEY` | a chave pública do passo 1 |
+   | `VAPID_PRIVATE_KEY` | a chave privada do passo 1 |
+   | `VAPID_SUBJECT` | `mailto:` seguido do seu e-mail |
+   | `FIREBASE_SERVICE_ACCOUNT` | o conteúdo inteiro do `.json` do passo 2 |
+   | `CRON_SECRET` | uma senha longa qualquer, inventada por você |
+
+   Depois, faça um **Redeploy** para as variáveis valerem.
+4. **Regras do Firestore.** Cole de novo o `firestore.rules` em **Firestore Database → Rules →
+   Publish**: ele agora inclui a coleção `pushSubs`, onde ficam as inscrições dos aparelhos.
+5. **Agendador.** A função precisa ser chamada a cada poucos minutos. O plano gratuito da Vercel
+   só permite um cron por dia, então use um agendador gratuito como o
+   [cron-job.org](https://cron-job.org): crie uma tarefa **a cada 5 minutos** (ou a cada minuto,
+   para avisos mais pontuais) chamando
+
+   ```text
+   https://SEU-SITE.vercel.app/api/reminders?key=SEU_CRON_SECRET
+   ```
+
+   A resposta mostra quantos avisos foram enviados, por exemplo
+   `{"ok":true,"subscriptions":3,"sent":1,...}`.
+6. Opcional: em **Firestore → TTL**, crie uma política no campo `expireAt` da coleção
+   `pushLog` para o Firestore apagar sozinho os registros de avisos enviados (a função já
+   limpa os antigos a cada execução, então isso é só um reforço).
+
+Enquanto esses passos não forem feitos, o sino continua funcionando, mas só com o app aberto.
+
+---
+
 ## 🛠️ Tecnologias
 
 * **HTML5, CSS3 e JavaScript (ES Modules)** — sem framework e sem etapa de build.
@@ -124,12 +183,15 @@ quadro-branco/
 ├── firebase-config.js      # Chaves do seu projeto Firebase (você preenche)
 ├── firestore.rules         # Regras de segurança — quem pode ler e escrever o quê
 ├── manifest.json           # Configuração do PWA (nome, ícones, cores)
-├── sw.js                   # Service Worker: app shell offline
+├── sw.js                   # Service Worker: app shell offline e push
+├── api/                    # Funções da Vercel: envio dos lembretes por push
+├── package.json            # Dependências só das funções em api/ (o app não tem build)
 ├── js/
 │   ├── app.js              # Interface e orquestração
 │   ├── util.js             # Utilidades (toast, ids, carimbo de tempo)
 │   ├── local-store.js      # Dados no localStorage (modo local)
 │   ├── cloud-store.js      # Dados no Firestore (modo conta)
+│   ├── reminders.js        # Lembretes da agenda (avisos e inscrição de push)
 │   └── firebase.js         # Carregamento sob demanda do SDK e login
 └── icons/                  # Ícones do aplicativo
     ├── favicon.png

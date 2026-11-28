@@ -8,7 +8,10 @@
       "firebase.json",
       "firestore.rules",
       "**/.*",
-      "**/node_modules/**"
+      "**/node_modules/**",
+      "api/**",
+      "package.json",
+      "package-lock.json"
     ],
     "headers": [
       {

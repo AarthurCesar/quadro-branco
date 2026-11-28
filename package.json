@@ -1,0 +1,13 @@
+{
+  "name": "quadro-branco",
+  "private": true,
+  "type": "module",
+  "description": "Funções de servidor (Vercel) para os lembretes por push. O app em si não tem etapa de build.",
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.4.0",
+    "web-push": "^3.6.7"
+  }
+}
