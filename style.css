@@ -1539,6 +1539,97 @@ input.event-time:focus { outline: none; border-color: var(--accent); }
 .reminder-switch input:focus-visible + .reminder-switch-track { outline: 2px solid var(--accent); outline-offset: 2px; }
 .reminder-switch input:disabled + .reminder-switch-track { opacity: 0.5; }
 
+/* ---------- Destaque: próximas 24 horas ---------- */
+
+.upcoming { margin: 0 0 16px; }
+
+.upcoming-title {
+  margin: 0 0 8px 4px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.upcoming-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.up-card {
+  --chip: var(--accent);
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas: "text when" "meta when";
+  align-items: center;
+  column-gap: 12px;
+  row-gap: 2px;
+  width: 100%;
+  padding: 12px 14px 12px 16px;
+  border: 1px solid var(--border);
+  border-left: 5px solid var(--chip);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  animation: item-in 0.35s var(--spring);
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.up-card:hover { background: var(--surface-2); }
+.up-card:active { transform: scale(0.99); }
+
+.up-text {
+  grid-area: text;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 650;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.up-meta {
+  grid-area: meta;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 0.82rem;
+  color: var(--muted);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.up-when {
+  grid-area: when;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--chip) 14%, transparent);
+  color: var(--chip);
+  font-size: 0.82rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* Falta menos de 1 hora: o selo fica cheio e pulsa de leve. */
+.up-card.soon .up-when {
+  background: var(--chip);
+  color: var(--surface);
+  animation: up-pulse 2s ease-in-out infinite;
+}
+
+@keyframes up-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--chip) 45%, transparent); }
+  50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--chip) 0%, transparent); }
+}
+
+.upcoming-more { margin: 6px 0 0 4px; }
+
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 @media (prefers-reduced-motion: reduce) {

@@ -74,6 +74,13 @@
       </button>
     </nav>
 
+    <!-- Destaque: compromissos das próximas 24 horas, de todas as agendas -->
+    <section id="upcoming" class="upcoming" aria-labelledby="upcoming-title" hidden>
+      <h2 id="upcoming-title" class="upcoming-title">⏰ Nas próximas 24 horas</h2>
+      <ul id="upcoming-list" class="upcoming-list"></ul>
+      <button id="upcoming-more" class="link-btn upcoming-more" type="button" hidden></button>
+    </section>
+
     <main>
       <section class="panel" id="panel" role="tabpanel" aria-labelledby="board-title" tabindex="-1" hidden>
         <div class="hero">
@@ -370,6 +377,12 @@
         <span>Quando avisar</span>
         <select id="reminders-lead"></select>
       </label>
+      <label class="reminder-switch">
+        <input id="reminders-progressive" type="checkbox" role="switch">
+        <span class="reminder-switch-track" aria-hidden="true"></span>
+        <span>Lembrar mais vezes no último dia</span>
+      </label>
+      <p class="dialog-note">Nas 24 horas antes de um compromisso com horário, o lembrete volta cada vez mais perto: de 5 em 5 horas, depois de 3 em 3, de hora em hora, 30 e 10 minutos antes e na hora. Fica um aviso só na tela (o novo substitui o anterior) e nada de madrugada para o que ainda está longe.</p>
       <p class="dialog-note">Compromissos sem horário são avisados às 8h do dia.</p>
       <button type="button" id="reminders-test" class="ghost-btn" hidden>Testar aviso</button>
     </section>

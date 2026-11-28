@@ -123,7 +123,7 @@ service cloud.firestore {
     // a conta de serviço e não passa por estas regras.
     match /pushSubs/{subId} {
       function validSub(data) {
-        return data.keys().hasOnly(['email', 'uid', 'endpoint', 'p256dh', 'auth', 'tz', 'lead', 'updatedAt'])
+        return data.keys().hasOnly(['email', 'uid', 'endpoint', 'p256dh', 'auth', 'tz', 'lead', 'progressive', 'updatedAt'])
           && data.email == me()
           && data.uid == request.auth.uid
           && data.endpoint is string
@@ -137,7 +137,8 @@ service cloud.firestore {
           && data.tz.size() < 64
           && data.lead is number
           && data.lead >= 0
-          && data.lead <= 1440;
+          && data.lead <= 1440
+          && (!('progressive' in data) || data.progressive is bool);
       }
 
       allow read, delete: if signedIn() && resource.data.email == me();

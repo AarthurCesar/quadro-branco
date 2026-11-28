@@ -8,6 +8,7 @@ import { createCloudStore } from './cloud-store.js';
 import { isConfigured, loadFirebase, signIn, signOutUser, watchUser } from './firebase.js';
 import { setupReminders, useRemindersStore, beforeSignOut } from './reminders.js';
 import { setupSettings, isDarkTheme, onThemeChange } from './settings.js';
+import { setupUpcoming, renderUpcoming } from './upcoming.js';
 
 const EMOJIS = [
   '📝', '📅', '🛒', '🏠', '💼', '✈️', '🎁', '📚', '💪', '🍽️', '🎬', '💡',
@@ -752,6 +753,21 @@ function selectBoard(id) {
 }
 
 /* ----------------------------------------------------------------- Agenda */
+
+/** Abre uma agenda num dia (usado pelo destaque "Nas próximas 24 horas"). */
+function openAgendaDay(boardId, date) {
+  if (!app.boards.some((b) => b.id === boardId) || !isValidISODate(date)) return;
+  app.calSelected = date;
+  const d = parseISO(date);
+  app.calMonth = { year: d.getFullYear(), month: d.getMonth() };
+  if (app.activeId === boardId) {
+    renderCalendar();
+    renderAgendaDay();
+  } else {
+    selectBoard(boardId);
+  }
+  $('agenda-day-title').scrollIntoView({ behavior: reducedMotion.matches ? 'auto' : 'smooth', block: 'center' });
+}
 
 function ensureCalState() {
   if (!app.calSelected || !isValidISODate(app.calSelected)) app.calSelected = todayISO();
@@ -1562,6 +1578,7 @@ function bindUi() {
   onThemeChange(() => {
     applyTheme();
     renderBoards();
+    renderUpcoming();
   });
 }
 
@@ -1570,6 +1587,7 @@ function start() {
   setupInstall();
   registerServiceWorker();
   setupReminders();
+  setupUpcoming({ onOpen: openAgendaDay, colorOf: (board) => hexOf(colorOf(board)) });
   setupSettings();
 
   app.localStore = createLocalStore();
