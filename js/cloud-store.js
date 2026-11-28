@@ -5,7 +5,7 @@ import { monotonicNow, normalizeEmail, omit } from './util.js';
  *
  * Modelo de dados:
  *   boards/{boardId}
- *     name, icon, ownerEmail, memberEmails[], roles{email: papel},
+ *     name, icon, color, type, ownerEmail, memberEmails[], roles{email: papel},
  *     profiles{email: {name, photo, uid}}, createdAt, updatedAt
  *   boards/{boardId}/items/{itemId}
  *     text, done, order, createdAt, createdBy, updatedAt, updatedBy
@@ -39,6 +39,7 @@ export function createCloudStore({ db, dbMod }, user) {
       name: data.name || 'Sem nome',
       icon: data.icon || '📋',
       type: data.type === 'agenda' ? 'agenda' : 'list',
+      color: typeof data.color === 'string' ? data.color : '',
       createdAt: Number(data.createdAt) || 0,
       ownerEmail: data.ownerEmail || '',
       memberEmails,
@@ -84,10 +85,11 @@ export function createCloudStore({ db, dbMod }, user) {
       );
     },
 
-    async createBoard({ name, icon, type }) {
+    async createBoard({ name, icon, type, color }) {
       const created = await addDoc(boardsRef, {
         name,
         icon,
+        color: typeof color === 'string' ? color : '',
         type: type === 'agenda' ? 'agenda' : 'list',
         ownerEmail: me,
         memberEmails: [me],
@@ -103,6 +105,7 @@ export function createCloudStore({ db, dbMod }, user) {
       const data = { updatedAt: Date.now() };
       if (typeof patch.name === 'string') data.name = patch.name;
       if (typeof patch.icon === 'string') data.icon = patch.icon;
+      if (typeof patch.color === 'string') data.color = patch.color;
       await updateDoc(boardRef(boardId), data);
     },
 
@@ -222,7 +225,7 @@ export function createCloudStore({ db, dbMod }, user) {
     /** Copia os quadros do modo local para a conta. */
     async importBoards(boards) {
       for (const board of boards) {
-        const id = await this.createBoard({ name: board.name, icon: board.icon, type: board.type });
+        const id = await this.createBoard({ name: board.name, icon: board.icon, type: board.type, color: board.color });
         for (let i = 0; i < board.items.length; i += 400) {
           const batch = writeBatch(db);
           for (const item of board.items.slice(i, i + 400)) {

@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="description" content="Organize suas listas em quadros, compartilhe com quem quiser e acompanhe tudo em tempo real. Funciona offline e pode ser instalado como aplicativo.">
-  <meta name="theme-color" content="#2f6fed">
+  <meta name="theme-color" content="#2f6fed" id="meta-theme">
   <title>Quadro Branco</title>
 
   <link rel="manifest" href="manifest.json">
@@ -15,6 +15,19 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <!-- Ícones reutilizados pela interface -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-share" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM19 8v6M22 11h-6"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="19" cy="12" r="2" fill="currentColor"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/></symbol>
+    <symbol id="i-grip" viewBox="0 0 24 24"><g fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></g></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M6 9l6 6 6-6"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M6 6l12 12M18 6L6 18"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M9 9h11v11H9zM5 15H4V4h11v1"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></symbol>
+  </svg>
+
   <div class="app">
 
     <header class="header">
@@ -22,55 +35,85 @@
         <span class="brand-mark" aria-hidden="true"></span>
         <div class="brand-text">
           <h1>Quadro Branco</h1>
-          <p class="tagline" id="tagline">Suas listas em um só lugar</p>
+          <button id="status" class="status-pill" type="button">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span id="status-text">Salvo neste aparelho</span>
+          </button>
         </div>
       </div>
 
       <div class="account">
+        <button id="btn-install" class="ghost-btn" type="button" hidden>Instalar</button>
         <button id="btn-signin" class="ghost-btn" type="button" hidden>
           <span class="g-mark" aria-hidden="true">G</span> Entrar
         </button>
         <button id="btn-account" class="avatar-btn" type="button" hidden aria-haspopup="dialog">
-          <img id="avatar" alt="" width="34" height="34">
+          <img id="avatar" alt="" width="38" height="38">
           <span id="avatar-fallback" class="avatar-fallback" aria-hidden="true"></span>
         </button>
-        <button id="btn-install" class="ghost-btn" type="button" hidden>Instalar</button>
       </div>
     </header>
 
     <nav class="boards" aria-label="Seus quadros">
       <div class="boards-scroll" id="boards" role="tablist"></div>
-      <button id="btn-new-board" class="new-board" type="button" title="Novo quadro" aria-label="Criar novo quadro">+</button>
+      <button id="btn-new-board" class="new-board" type="button" aria-label="Criar novo quadro">
+        <svg aria-hidden="true"><use href="#i-plus"/></svg><span>Novo</span>
+      </button>
     </nav>
 
     <main>
-      <section class="panel" id="panel" role="tabpanel" aria-labelledby="board-title" tabindex="0" hidden>
-        <div class="panel-head">
-          <h2 id="board-title">Quadro</h2>
-          <div class="panel-actions">
-            <span id="shared-tag" class="shared-tag" hidden></span>
-            <button id="btn-members" class="icon-action" type="button" title="Membros do quadro" aria-label="Membros do quadro">👥</button>
-            <button id="btn-board-edit" class="icon-action" type="button" title="Configurações do quadro" aria-label="Configurações do quadro">⋯</button>
+      <section class="panel" id="panel" role="tabpanel" aria-labelledby="board-title" tabindex="-1" hidden>
+        <div class="hero">
+          <div class="hero-icon" id="board-icon" aria-hidden="true">📝</div>
+          <div class="hero-main">
+            <h2 id="board-title">Quadro</h2>
+            <div class="hero-meta">
+              <div class="progress" id="progress" aria-hidden="true"><span id="progress-bar"></span></div>
+              <span id="count" class="count"></span>
+            </div>
+          </div>
+          <div class="hero-actions">
+            <button id="btn-members" class="share-btn" type="button" aria-haspopup="dialog">
+              <span id="avatar-stack" class="avatar-stack" aria-hidden="true"></span>
+              <svg class="share-icon" aria-hidden="true"><use href="#i-share"/></svg>
+              <span id="share-label">Compartilhar</span>
+            </button>
+            <button id="btn-board-edit" class="icon-action" type="button" title="Editar quadro" aria-label="Editar quadro">
+              <svg aria-hidden="true"><use href="#i-more"/></svg>
+            </button>
           </div>
         </div>
 
         <form class="composer" id="composer" autocomplete="off">
           <input id="composer-input" class="composer-input" type="text" maxlength="200"
-                 placeholder="Adicionar um item…" aria-label="Novo item">
-          <button class="composer-btn" type="submit">Adicionar</button>
+                 placeholder="Adicionar um item…" aria-label="Novo item" enterkeyhint="done">
+          <button class="composer-btn" type="submit" aria-label="Adicionar item">
+            <svg aria-hidden="true"><use href="#i-plus"/></svg>
+          </button>
         </form>
 
         <p id="readonly-note" class="readonly-note" hidden>
-          Você tem acesso somente leitura neste quadro.
+          👀 Você pode ver este quadro, mas não editar.
         </p>
 
-        <ul id="list" class="list" aria-label="Itens do quadro"></ul>
-        <p id="empty" class="empty">Este quadro ainda está vazio.</p>
+        <ul id="list" class="list" aria-label="Itens a fazer"></ul>
 
-        <footer id="footer" class="list-footer">
-          <span id="count" class="count"></span>
-          <button id="btn-clear" class="link-btn" type="button">Limpar concluídos</button>
-        </footer>
+        <div id="empty" class="empty-state">
+          <div class="empty-art" aria-hidden="true">✨</div>
+          <strong>Nada por aqui ainda</strong>
+          <span id="empty-text">Escreva acima e aperte Enter para adicionar.</span>
+        </div>
+
+        <div id="done-section" class="done-section" hidden>
+          <div class="done-head">
+            <button id="done-toggle" class="done-toggle" type="button" aria-expanded="true" aria-controls="done-list">
+              <svg aria-hidden="true"><use href="#i-chevron"/></svg>
+              <span id="done-label">Concluídos</span>
+            </button>
+            <button id="btn-clear" class="link-btn" type="button">Limpar</button>
+          </div>
+          <ul id="done-list" class="list" aria-label="Itens concluídos"></ul>
+        </div>
 
         <!-- Agenda (quadros do tipo calendário) -->
         <div id="agenda" class="agenda" hidden>
@@ -78,7 +121,7 @@
             <button id="cal-prev" class="cal-nav" type="button" aria-label="Mês anterior">‹</button>
             <strong id="cal-label" class="cal-label" aria-live="polite"></strong>
             <button id="cal-next" class="cal-nav" type="button" aria-label="Próximo mês">›</button>
-            <button id="cal-today" class="link-btn" type="button">Hoje</button>
+            <button id="cal-today" class="chip-btn" type="button">Hoje</button>
           </div>
 
           <div id="cal-weekdays" class="cal-weekdays" aria-hidden="true"></div>
@@ -88,47 +131,70 @@
             <h3 id="agenda-day-title" class="agenda-day-title"></h3>
 
             <form id="agenda-form" class="agenda-form" autocomplete="off">
-              <input id="agenda-date" class="agenda-date" type="date" aria-label="Data do compromisso">
-              <input id="agenda-time" class="agenda-time" type="time" aria-label="Horário">
               <input id="agenda-text" class="agenda-text" type="text" maxlength="200"
                      placeholder="O que fazer neste dia…" aria-label="Descrição do compromisso">
-              <button class="composer-btn" type="submit">Adicionar</button>
+              <input id="agenda-date" class="agenda-date" type="date" aria-label="Data do compromisso">
+              <input id="agenda-time" class="agenda-time" type="time" aria-label="Horário">
+              <button class="composer-btn" type="submit" aria-label="Adicionar compromisso">
+                <svg aria-hidden="true"><use href="#i-plus"/></svg>
+              </button>
             </form>
 
             <ul id="agenda-list" class="agenda-list" aria-label="Compromissos do dia"></ul>
-            <p id="agenda-empty" class="empty">Nenhum compromisso neste dia.</p>
+            <div id="agenda-empty" class="empty-state small">
+              <div class="empty-art" aria-hidden="true">🗓️</div>
+              <span>Nenhum compromisso neste dia.</span>
+            </div>
           </div>
         </div>
       </section>
 
       <section class="panel placeholder" id="no-boards" hidden>
-        <p>Você ainda não tem nenhum quadro.</p>
-        <button id="btn-first-board" class="composer-btn" type="button">Criar meu primeiro quadro</button>
+        <div class="empty-art big" aria-hidden="true">🗂️</div>
+        <strong>Você ainda não tem nenhum quadro</strong>
+        <p>Crie uma lista de mercado, de tarefas ou uma agenda.</p>
+        <button id="btn-first-board" class="primary-btn" type="button">Criar meu primeiro quadro</button>
       </section>
 
       <section class="panel placeholder" id="loading">
-        <p>Carregando…</p>
+        <div class="skeleton"></div>
+        <div class="skeleton short"></div>
+        <div class="skeleton"></div>
       </section>
     </main>
-
-    <p class="hint" id="hint"></p>
   </div>
 
   <!-- Criar / editar quadro -->
-  <dialog id="dlg-board" class="dialog">
+  <dialog id="dlg-board" class="dialog sheet">
     <form method="dialog" id="form-board">
-      <h3 id="dlg-board-title">Novo quadro</h3>
+      <div class="dialog-head">
+        <h3 id="dlg-board-title">Novo quadro</h3>
+        <button type="button" class="close-x" data-close aria-label="Fechar"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+      </div>
+
+      <div class="board-preview" id="board-preview" aria-hidden="true">
+        <span class="board-preview-icon" id="preview-icon">📝</span>
+        <span class="board-preview-name" id="preview-name">Novo quadro</span>
+      </div>
 
       <fieldset id="type-field" class="type-field">
         <legend>Tipo</legend>
         <div class="type-choice">
           <label class="type-option">
             <input type="radio" name="board-type" value="list" checked>
-            <span class="type-card"><span class="type-emoji" aria-hidden="true">📝</span>Lista</span>
+            <span class="type-card">
+              <span class="type-emoji" aria-hidden="true">📝</span>
+              <strong>Lista</strong>
+              <small>Itens para marcar</small>
+            </span>
           </label>
           <label class="type-option">
             <input type="radio" name="board-type" value="agenda">
-            <span class="type-card"><span class="type-emoji" aria-hidden="true">📅</span>Agenda</span>
+            <span class="type-card">
+              <span class="type-emoji" aria-hidden="true">📅</span>
+              <strong>Agenda</strong>
+              <small>Compromissos por dia</small>
+            </span>
           </label>
         </div>
       </fieldset>
@@ -138,61 +204,108 @@
         <input id="board-name" type="text" maxlength="40" required placeholder="Mercado, Casa, Viagem…">
       </label>
 
-      <fieldset class="emoji-field">
+      <fieldset class="picker-field">
+        <legend>Cor</legend>
+        <div id="color-picker" class="color-picker"></div>
+      </fieldset>
+
+      <fieldset class="picker-field">
         <legend>Ícone</legend>
         <div id="emoji-picker" class="emoji-picker"></div>
       </fieldset>
 
       <div class="dialog-actions">
-        <button type="button" id="board-delete" class="danger-btn" hidden>Excluir quadro</button>
+        <button type="button" id="board-delete" class="danger-btn" hidden>
+          <svg aria-hidden="true"><use href="#i-trash"/></svg> Excluir
+        </button>
         <span class="spacer"></span>
         <button type="button" class="ghost-btn" data-close>Cancelar</button>
-        <button type="submit" class="composer-btn">Salvar</button>
+        <button type="submit" class="primary-btn">Salvar</button>
       </div>
     </form>
   </dialog>
 
-  <!-- Membros -->
-  <dialog id="dlg-members" class="dialog">
-    <h3>Membros do quadro</h3>
-    <p id="members-intro" class="dialog-note"></p>
+  <!-- Compartilhar -->
+  <dialog id="dlg-members" class="dialog sheet">
+    <div class="dialog-head">
+      <h3 id="members-title">Compartilhar</h3>
+      <button type="button" class="close-x" data-close aria-label="Fechar"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+    </div>
 
-    <ul id="members-list" class="members-list"></ul>
+    <div id="share-locked" class="share-locked" hidden>
+      <div class="share-art" aria-hidden="true">
+        <span>🙂</span><span>📋</span><span>😄</span>
+      </div>
+      <strong>Faça listas junto com outras pessoas</strong>
+      <p id="share-locked-text" class="dialog-note">
+        Entre com sua conta Google para convidar quem você quiser. Tudo que um marcar aparece na hora para o outro.
+      </p>
+      <button id="btn-share-signin" class="primary-btn wide" type="button">
+        <span class="g-mark light" aria-hidden="true">G</span> Entrar com Google
+      </button>
+    </div>
 
-    <form id="form-invite" class="invite-form" autocomplete="off" hidden>
-      <label class="field">
-        <span>Convidar por e-mail do Google</span>
-        <input id="invite-email" type="email" required placeholder="pessoa@gmail.com">
-      </label>
-      <label class="field">
-        <span>Pode</span>
-        <select id="invite-role">
-          <option value="editor">Adicionar e remover itens</option>
-          <option value="viewer">Apenas visualizar</option>
-        </select>
-      </label>
-      <button type="submit" class="composer-btn">Convidar</button>
+    <form id="form-invite" class="invite-form" autocomplete="off" novalidate hidden>
+      <label for="invite-email" class="invite-label">Convidar pelo e-mail do Google</label>
+      <div class="invite-row">
+        <input id="invite-email" type="email" inputmode="email" placeholder="nome@gmail.com" autocapitalize="off" spellcheck="false">
+        <button id="invite-submit" type="submit" class="primary-btn">Convidar</button>
+      </div>
+      <div class="segmented" role="radiogroup" aria-label="O que a pessoa pode fazer">
+        <label><input type="radio" name="invite-role" value="editor" checked><span>✏️ Pode editar</span></label>
+        <label><input type="radio" name="invite-role" value="viewer"><span>👀 Só ver</span></label>
+      </div>
+      <p id="invite-error" class="field-error" role="alert" hidden></p>
     </form>
 
-    <div class="dialog-actions">
+    <div id="invite-sent" class="invite-sent" hidden>
+      <div class="invite-sent-head">
+        <span class="invite-sent-check" aria-hidden="true">✓</span>
+        <div>
+          <strong id="invite-sent-title">Convite criado</strong>
+          <span class="dialog-note" id="invite-sent-note">Avise a pessoa para ela entrar com essa conta Google:</span>
+        </div>
+      </div>
+      <div class="share-actions">
+        <a id="share-whatsapp" class="share-chip whatsapp" href="#" target="_blank" rel="noopener">
+          <svg aria-hidden="true"><use href="#i-send"/></svg> WhatsApp
+        </a>
+        <button id="share-native" class="share-chip" type="button" hidden>
+          <svg aria-hidden="true"><use href="#i-share"/></svg> Enviar…
+        </button>
+        <button id="share-copy" class="share-chip" type="button">
+          <svg aria-hidden="true"><use href="#i-copy"/></svg> Copiar convite
+        </button>
+      </div>
+    </div>
+
+    <div id="members-block">
+      <h4 class="members-heading" id="members-heading">Quem tem acesso</h4>
+      <ul id="members-list" class="members-list"></ul>
+    </div>
+
+    <div class="dialog-actions" id="members-actions">
       <button type="button" id="btn-leave" class="danger-btn" hidden>Sair do quadro</button>
       <span class="spacer"></span>
-      <button type="button" class="ghost-btn" data-close>Fechar</button>
+      <button type="button" class="ghost-btn" data-close>Pronto</button>
     </div>
   </dialog>
 
   <!-- Conta -->
-  <dialog id="dlg-account" class="dialog">
-    <h3>Sua conta</h3>
+  <dialog id="dlg-account" class="dialog sheet">
+    <div class="dialog-head">
+      <h3>Sua conta</h3>
+      <button type="button" class="close-x" data-close aria-label="Fechar"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+    </div>
     <div class="account-card">
-      <img id="account-photo" alt="" width="48" height="48">
+      <img id="account-photo" alt="" width="52" height="52">
       <div>
         <strong id="account-name"></strong>
         <span id="account-email" class="dialog-note"></span>
       </div>
     </div>
     <p class="dialog-note">
-      Seus quadros são sincronizados nesta conta e ficam disponíveis em qualquer dispositivo.
+      ☁️ Seus quadros ficam sincronizados nesta conta e aparecem em qualquer aparelho em que você entrar.
     </p>
     <div class="dialog-actions">
       <button type="button" id="btn-signout" class="danger-btn">Sair da conta</button>
@@ -202,13 +315,26 @@
   </dialog>
 
   <!-- Importar dados locais -->
-  <dialog id="dlg-import" class="dialog">
-    <h3>Enviar suas listas para a conta?</h3>
+  <dialog id="dlg-import" class="dialog sheet">
+    <div class="dialog-head">
+      <h3>Levar suas listas para a conta?</h3>
+    </div>
     <p id="import-text" class="dialog-note"></p>
     <div class="dialog-actions">
       <span class="spacer"></span>
-      <button type="button" class="ghost-btn" data-close>Não, obrigado</button>
-      <button type="button" id="btn-import" class="composer-btn">Enviar</button>
+      <button type="button" class="ghost-btn" data-close>Agora não</button>
+      <button type="button" id="btn-import" class="primary-btn">Enviar</button>
+    </div>
+  </dialog>
+
+  <!-- Confirmação -->
+  <dialog id="dlg-confirm" class="dialog small">
+    <h3 id="confirm-title">Tem certeza?</h3>
+    <p id="confirm-text" class="dialog-note"></p>
+    <div class="dialog-actions">
+      <span class="spacer"></span>
+      <button type="button" id="confirm-cancel" class="ghost-btn">Cancelar</button>
+      <button type="button" id="confirm-ok" class="danger-btn solid">Excluir</button>
     </div>
   </dialog>
 

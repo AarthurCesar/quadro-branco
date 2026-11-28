@@ -1,6 +1,7 @@
 /* Service Worker do Quadro Branco — app shell offline. */
 
-const CACHE = 'quadro-branco-v2';
+// Mude a versão a cada publicação para o navegador trocar o cache antigo.
+const CACHE = 'quadro-branco-v3';
 const SDK_PREFIX = 'https://www.gstatic.com/firebasejs/';
 
 const APP_SHELL = [
@@ -50,34 +51,35 @@ self.addEventListener('fetch', (event) => {
   // passa direto: são chamadas dinâmicas e o próprio SDK cuida do offline.
   if (!sameOrigin && !isSdk) return;
 
-  // Navegação: rede primeiro para pegar atualizações, com o shell como reserva.
-  if (request.mode === 'navigate') {
+  // SDK do Firebase: a URL tem a versão, então o conteúdo nunca muda. Cache
+  // primeiro — é o que permite abrir o app offline já logado.
+  if (isSdk) {
     event.respondWith(
-      fetch(request)
-        .then((response) => {
+      caches.match(request).then((cached) => cached || fetch(request).then((response) => {
+        if (response.ok) {
           const copy = response.clone();
-          caches.open(CACHE).then((cache) => cache.put('./index.html', copy));
-          return response;
-        })
-        .catch(() => caches.match('./index.html'))
+          caches.open(CACHE).then((cache) => cache.put(request, copy));
+        }
+        return response;
+      }))
     );
     return;
   }
 
-  // Demais recursos: responde do cache e revalida em segundo plano. Guardar o
-  // SDK do Firebase aqui é o que permite abrir o app offline já logado.
+  // Arquivos do próprio app: rede primeiro, cache como reserva offline.
+  // Servir JS do cache e revalidar depois podia misturar arquivos de versões
+  // diferentes após um deploy (um app.js novo com um util.js antigo) e travar
+  // a tela no "Carregando…".
+  const cacheKey = request.mode === 'navigate' ? './index.html' : request;
   event.respondWith(
-    caches.match(request).then((cached) => {
-      const network = fetch(request)
-        .then((response) => {
-          if (response.ok && response.type !== 'opaque') {
-            const copy = response.clone();
-            caches.open(CACHE).then((cache) => cache.put(request, copy));
-          }
-          return response;
-        })
-        .catch(() => cached);
-      return cached || network;
-    })
+    fetch(request)
+      .then((response) => {
+        if (response.ok && response.type === 'basic') {
+          const copy = response.clone();
+          caches.open(CACHE).then((cache) => cache.put(cacheKey, copy));
+        }
+        return response;
+      })
+      .catch(() => caches.match(cacheKey).then((cached) => cached || Response.error()))
   );
 });

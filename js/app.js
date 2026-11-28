@@ -1,14 +1,33 @@
 import {
-  $, toast, describeError, initialOf, normalizeEmail,
-  todayISO, parseISO, toISODate, eventOrder, isValidISODate,
+  $, toast, describeError, initialOf, normalizeEmail, isValidEmail,
+  todayISO, parseISO, eventOrder, isValidISODate,
   monthMatrix, weekdayNames, formatMonthYear, formatDayLong,
 } from './util.js';
 import { createLocalStore } from './local-store.js';
 import { createCloudStore } from './cloud-store.js';
 import { isConfigured, loadFirebase, signIn, signOutUser, watchUser } from './firebase.js';
 
-const EMOJIS = ['📝', '📅', '🎁', '🛒', '🏠', '💼', '✈️', '📚', '💪', '🍽️', '🎬', '💡'];
-const ROLE_LABEL = { owner: 'Dono', editor: 'Pode editar', viewer: 'Somente leitura' };
+const EMOJIS = [
+  '📝', '📅', '🛒', '🏠', '💼', '✈️', '🎁', '📚', '💪', '🍽️', '🎬', '💡',
+  '🎯', '🧹', '🐶', '🌱', '🎉', '💰', '🎮', '🎵', '❤️', '⭐', '🚗', '🧺',
+];
+
+/** Cores dos quadros: uma versão para o tema claro e outra para o escuro. */
+const PALETTE = [
+  { id: 'blue', name: 'Azul', light: '#2f6fed', dark: '#5a8dff' },
+  { id: 'violet', name: 'Roxo', light: '#7048e8', dark: '#9d85ff' },
+  { id: 'pink', name: 'Rosa', light: '#d6336c', dark: '#ff6f9f' },
+  { id: 'orange', name: 'Laranja', light: '#e8590c', dark: '#ff9a5c' },
+  { id: 'amber', name: 'Amarelo', light: '#c27c00', dark: '#f5c03a' },
+  { id: 'green', name: 'Verde', light: '#2b8a3e', dark: '#4cd17f' },
+  { id: 'teal', name: 'Turquesa', light: '#0c8599', dark: '#3cc9dc' },
+  { id: 'slate', name: 'Grafite', light: '#495577', dark: '#9aa6c4' },
+];
+
+const ROLE_LABEL = { owner: 'Dono', editor: 'Pode editar', viewer: 'Só ver' };
+
+const darkQuery = matchMedia('(prefers-color-scheme: dark)');
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
 const app = {
   mode: 'local',
@@ -21,17 +40,59 @@ const app = {
   subscribedId: null,
   loaded: false,
   editingId: null,
+  dragging: false,
   pendingItemsRender: false,
+  seenIds: null,
   unsubBoards: null,
   unsubItems: null,
   boardDialogMode: 'create',
   pickedEmoji: EMOJIS[0],
+  pickedColor: PALETTE[0].id,
   calSelected: null,
   calMonth: null,
+  showDone: readPref('showDone', true),
 };
 
 const activeKey = () => `quadro-branco:active:${app.mode}`;
 const importKey = (uid) => `quadro-branco:imported:${uid}`;
+
+function readPref(name, fallback) {
+  try {
+    const raw = localStorage.getItem(`quadro-branco:pref:${name}`);
+    return raw === null ? fallback : JSON.parse(raw);
+  } catch {
+    return fallback;
+  }
+}
+
+function writePref(name, value) {
+  try {
+    localStorage.setItem(`quadro-branco:pref:${name}`, JSON.stringify(value));
+  } catch {
+    /* preferências são opcionais */
+  }
+}
+
+/* ----------------------------------------------------------------- Cores */
+
+function colorOf(board) {
+  const found = PALETTE.find((p) => p.id === board?.color);
+  if (found) return found;
+  // Quadros antigos não têm cor: escolhe uma estável a partir do id.
+  const id = String(board?.id || '');
+  let hash = 0;
+  for (const ch of id) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
+  return PALETTE[hash % PALETTE.length];
+}
+
+const hexOf = (color) => (darkQuery.matches ? color.dark : color.light);
+
+function applyTheme() {
+  const board = activeBoard();
+  const hex = hexOf(board ? colorOf(board) : PALETTE[0]);
+  document.documentElement.style.setProperty('--accent', hex);
+  $('meta-theme').setAttribute('content', hex);
+}
 
 /* ---------------------------------------------------------------- Stores */
 
@@ -49,7 +110,7 @@ function useStore(store, mode) {
   app.activeId = localStorage.getItem(activeKey());
 
   renderAccount();
-  renderHint();
+  renderStatus();
   renderLayout();
 
   app.unsubBoards = store.onBoards(handleBoards, (err) => {
@@ -71,6 +132,7 @@ function handleBoards(boards) {
   renderBoards();
   renderLayout();
   renderPanel();
+  if ($('dlg-members').open) renderMembersDialog();
 
   const board = activeBoard();
   if (board && app.store.registerProfile) {
@@ -83,6 +145,7 @@ function syncItemsSubscription() {
   app.unsubItems?.();
   app.unsubItems = null;
   app.items = [];
+  app.seenIds = null;
   app.subscribedId = app.activeId;
   app.calSelected = null;
   app.calMonth = null;
@@ -122,6 +185,18 @@ async function run(promise, successMessage) {
   }
 }
 
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, reducedMotion.matches ? 0 : ms));
+
+function svgIcon(name) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('aria-hidden', 'true');
+  const use = document.createElementNS(ns, 'use');
+  use.setAttribute('href', `#i-${name}`);
+  svg.append(use);
+  return svg;
+}
+
 /* ------------------------------------------------------------ Renderização */
 
 function renderLayout() {
@@ -154,14 +229,30 @@ function renderAccount() {
   }
 }
 
-function renderHint() {
-  const hint = $('hint');
-  if (!isConfigured()) {
-    hint.textContent = 'Modo local: tudo fica salvo neste navegador. Para entrar com o Google e compartilhar quadros, preencha firebase-config.js (instruções no README).';
-  } else if (app.mode === 'cloud') {
-    hint.textContent = `Sincronizado na conta ${app.user?.email}. Toque duas vezes em um item para editá-lo.`;
+/** Selo abaixo do título: diz onde os dados estão e se a sincronização está ativa. */
+function renderStatus() {
+  const pill = $('status');
+  let state = 'local';
+  let text = 'Salvo neste aparelho';
+
+  if (app.mode === 'cloud') {
+    state = navigator.onLine ? 'cloud' : 'offline';
+    text = navigator.onLine ? 'Sincronizado' : 'Offline — sincroniza quando voltar';
+  } else if (isConfigured()) {
+    text = 'Salvo só neste aparelho';
+  }
+
+  pill.dataset.state = state;
+  $('status-text').textContent = text;
+}
+
+function handleStatusClick() {
+  if (app.mode === 'cloud') {
+    openAccountDialog();
+  } else if (isConfigured()) {
+    handleSignIn();
   } else {
-    hint.textContent = 'Modo local: tudo fica salvo neste navegador. Entre com o Google para sincronizar entre dispositivos e compartilhar.';
+    toast('Seus quadros ficam salvos neste navegador.');
   }
 }
 
@@ -170,20 +261,24 @@ function renderBoards() {
   nav.textContent = '';
 
   for (const board of app.boards) {
+    const selected = board.id === app.activeId;
     const tab = document.createElement('button');
     tab.type = 'button';
     tab.className = 'tab';
     tab.dataset.id = board.id;
+    tab.style.setProperty('--chip', hexOf(colorOf(board)));
     tab.setAttribute('role', 'tab');
     tab.setAttribute('aria-controls', 'panel');
-    tab.setAttribute('aria-selected', String(board.id === app.activeId));
-    tab.tabIndex = board.id === app.activeId ? 0 : -1;
+    tab.setAttribute('aria-selected', String(selected));
+    tab.tabIndex = selected ? 0 : -1;
 
     const icon = document.createElement('span');
+    icon.className = 'tab-icon';
     icon.setAttribute('aria-hidden', 'true');
     icon.textContent = board.icon;
 
     const name = document.createElement('span');
+    name.className = 'tab-name';
     name.textContent = board.name;
 
     tab.append(icon, name);
@@ -191,13 +286,22 @@ function renderBoards() {
     if (board.shared) {
       const mark = document.createElement('span');
       mark.className = 'share-mark';
-      mark.textContent = '👥';
       mark.title = 'Quadro compartilhado';
+      mark.append(svgIcon('share'));
       tab.append(mark);
     }
 
     tab.addEventListener('click', () => selectBoard(board.id));
     nav.append(tab);
+  }
+
+  // Centraliza a aba ativa sem rolar a página inteira.
+  const current = nav.querySelector('[aria-selected="true"]');
+  if (current) {
+    nav.scrollTo({
+      left: current.offsetLeft - nav.offsetLeft - (nav.clientWidth - current.offsetWidth) / 2,
+      behavior: reducedMotion.matches ? 'auto' : 'smooth',
+    });
   }
 }
 
@@ -205,14 +309,12 @@ function renderPanel() {
   const board = activeBoard();
   if (!board) return;
 
-  $('board-title').textContent = `${board.icon} ${board.name}`;
+  applyTheme();
 
-  const shared = $('shared-tag');
-  shared.hidden = !board.shared;
-  if (board.shared) {
-    const count = board.memberEmails.length;
-    shared.textContent = `${count} pessoa${count === 1 ? '' : 's'}`;
-  }
+  $('board-icon').textContent = board.icon;
+  $('board-title').textContent = board.name;
+
+  renderShareButton(board);
 
   const editable = canEdit();
   const isAgenda = board.type === 'agenda';
@@ -222,13 +324,42 @@ function renderPanel() {
   $('composer').hidden = isAgenda || !editable;
   $('readonly-note').hidden = editable;
   $('btn-board-edit').hidden = board.myRole !== 'owner';
+  $('progress').hidden = isAgenda;
 
   if (isAgenda) {
     $('empty').hidden = true;
-    $('footer').hidden = true;
+    $('done-section').hidden = true;
   }
 
   renderContent();
+}
+
+function renderShareButton(board) {
+  const stack = $('avatar-stack');
+  stack.textContent = '';
+  const others = board.memberEmails.filter((email) => email !== app.store.me);
+
+  for (const email of others.slice(0, 3)) {
+    const profile = board.profiles?.[email];
+    const bubble = document.createElement('span');
+    if (profile?.photo) {
+      const img = document.createElement('img');
+      img.src = profile.photo;
+      img.alt = '';
+      bubble.append(img);
+    } else {
+      bubble.textContent = initialOf(profile?.name || email);
+    }
+    stack.append(bubble);
+  }
+
+  $('btn-members').classList.toggle('has-avatars', others.length > 0);
+  $('share-label').textContent = others.length > 0
+    ? `${board.memberEmails.length} pessoas`
+    : 'Compartilhar';
+  $('btn-members').setAttribute('aria-label', others.length > 0
+    ? `Compartilhado com ${others.length} pessoa${others.length === 1 ? '' : 's'}. Gerenciar.`
+    : 'Compartilhar quadro');
 }
 
 /** Decide entre a visão de lista e a visão de agenda do quadro ativo. */
@@ -236,21 +367,86 @@ function renderContent() {
   const board = activeBoard();
   if (board && board.type === 'agenda') {
     renderAgenda();
+    $('count').textContent = countLabel(app.items.length, 'compromisso', 'compromissos');
   } else {
     renderItems();
-    renderFooter();
+  }
+}
+
+function countLabel(n, singular, plural) {
+  return `${n} ${n === 1 ? singular : plural}`;
+}
+
+/**
+ * Anima elementos que mudaram de lugar entre duas renderizações (técnica FLIP):
+ * mede antes, deixa a lista ser reconstruída e desliza cada item da posição
+ * antiga para a nova.
+ */
+function flip(containers, mutate) {
+  if (reducedMotion.matches) {
+    mutate();
+    return;
+  }
+  const before = new Map();
+  for (const container of containers) {
+    for (const el of container.children) before.set(el.dataset.id, el.getBoundingClientRect());
+  }
+  mutate();
+  for (const container of containers) {
+    for (const el of container.children) {
+      const prev = before.get(el.dataset.id);
+      if (!prev || prev.width === 0) continue;
+      const now = el.getBoundingClientRect();
+      if (now.width === 0) continue;
+      const dx = prev.left - now.left;
+      const dy = prev.top - now.top;
+      if (Math.abs(dx) < 1 && Math.abs(dy) < 1) continue;
+      el.animate(
+        [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: 'none' }],
+        { duration: 320, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' }
+      );
+    }
   }
 }
 
 function renderItems() {
-  if (app.editingId) {
+  if (app.editingId || app.dragging) {
     app.pendingItemsRender = true;
     return;
   }
-  const list = $('list');
-  list.textContent = '';
-  for (const item of app.items) list.append(buildItem(item));
-  $('empty').hidden = app.items.length > 0;
+
+  const pending = app.items.filter((i) => !i.done);
+  const done = app.items.filter((i) => i.done);
+
+  flip([$('list'), $('done-list')], () => {
+    const list = $('list');
+    const doneList = $('done-list');
+    list.textContent = '';
+    doneList.textContent = '';
+    for (const item of pending) list.append(buildItem(item));
+    for (const item of done) doneList.append(buildItem(item));
+  });
+
+  app.seenIds = new Set(app.items.map((i) => i.id));
+
+  const total = app.items.length;
+  $('empty').hidden = total > 0;
+  $('empty-text').textContent = canEdit()
+    ? 'Escreva acima e aperte Enter para adicionar.'
+    : 'Quando alguém adicionar itens, eles aparecem aqui.';
+
+  $('done-section').hidden = done.length === 0;
+  $('done-label').textContent = `Concluídos (${done.length})`;
+  $('done-toggle').setAttribute('aria-expanded', String(app.showDone));
+  $('done-list').hidden = !app.showDone;
+  $('btn-clear').hidden = !canEdit();
+
+  $('progress-bar').style.width = total ? `${(done.length / total) * 100}%` : '0';
+  $('count').textContent = total === 0
+    ? 'Lista vazia'
+    : done.length === total
+      ? 'Tudo feito! 🎉'
+      : `${done.length} de ${total} feitos`;
 }
 
 function buildItem(item) {
@@ -258,7 +454,30 @@ function buildItem(item) {
   const li = document.createElement('li');
   li.className = item.done ? 'item done' : 'item';
   li.dataset.id = item.id;
+  if (app.seenIds && !app.seenIds.has(item.id)) li.classList.add('enter');
 
+  li.append(buildCheck(item, editable, li));
+
+  const text = buildText(item, editable, li);
+  li.append(text);
+
+  if (editable && !item.done) {
+    const grip = document.createElement('button');
+    grip.type = 'button';
+    grip.className = 'grip';
+    grip.setAttribute('aria-label', `Arrastar "${item.text}" para mudar a ordem`);
+    grip.title = 'Arraste para reordenar';
+    grip.append(svgIcon('grip'));
+    grip.addEventListener('pointerdown', (event) => startDrag(event, li, item));
+    grip.addEventListener('keydown', (event) => moveWithKeyboard(event, item));
+    li.append(grip);
+  }
+
+  if (editable) li.append(buildDelete(item, li));
+  return li;
+}
+
+function buildCheck(item, editable, li) {
   const label = document.createElement('label');
   label.className = 'check';
 
@@ -267,47 +486,57 @@ function buildItem(item) {
   checkbox.checked = item.done;
   checkbox.disabled = !editable;
   checkbox.setAttribute('aria-label', item.text);
-  checkbox.addEventListener('change', () => {
-    run(app.store.updateItem(app.activeId, item.id, { done: checkbox.checked }));
-  });
+  checkbox.addEventListener('change', () => toggleItem(item, checkbox.checked, li));
 
   const box = document.createElement('span');
   box.className = 'box';
   box.setAttribute('aria-hidden', 'true');
   label.append(checkbox, box);
+  return label;
+}
 
+function buildText(item, editable, li) {
   const text = document.createElement('span');
   text.className = 'text';
   text.textContent = item.text;
   if (editable) {
-    text.title = 'Toque duas vezes para editar';
-    text.addEventListener('dblclick', () => startEditing(li, item));
+    text.classList.add('editable');
+    text.tabIndex = 0;
+    text.setAttribute('role', 'button');
+    text.setAttribute('aria-label', `Editar "${item.text}"`);
+    text.title = 'Toque para editar';
+    text.addEventListener('click', () => startEditing(li, item));
+    text.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        startEditing(li, item);
+      }
+    });
   }
-
-  li.append(label, text);
-
-  if (editable) {
-    const del = document.createElement('button');
-    del.type = 'button';
-    del.className = 'del';
-    del.textContent = '×';
-    del.setAttribute('aria-label', `Remover "${item.text}"`);
-    del.addEventListener('click', () => removeItem(item));
-    li.append(del);
-  }
-
-  return li;
+  return text;
 }
 
-function renderFooter() {
-  const total = app.items.length;
-  const done = app.items.filter((i) => i.done).length;
-  $('footer').hidden = total === 0;
-  $('count').textContent = `${done} de ${total} concluído${total === 1 ? '' : 's'}`;
-  $('btn-clear').hidden = done === 0 || !canEdit();
+function buildDelete(item, li) {
+  const del = document.createElement('button');
+  del.type = 'button';
+  del.className = 'del';
+  del.append(svgIcon('trash'));
+  del.setAttribute('aria-label', `Remover "${item.text}"`);
+  del.title = 'Remover';
+  del.addEventListener('click', () => removeItem(item, li));
+  return del;
 }
 
 /* ------------------------------------------------------------------ Itens */
+
+async function toggleItem(item, done, li) {
+  li.classList.toggle('done', done);
+  const willFinishAll = done && app.items.length > 1 && app.items.every((i) => i.id === item.id || i.done);
+  if (willFinishAll) celebrate(li.querySelector('.box'));
+  // Uma pausa curta deixa o check aparecer antes de o item descer para "Concluídos".
+  await wait(done ? 260 : 0);
+  run(app.store.updateItem(app.activeId, item.id, { done }));
+}
 
 function startEditing(li, item) {
   if (li.querySelector('.edit-input')) return;
@@ -318,6 +547,7 @@ function startEditing(li, item) {
   input.className = 'edit-input';
   input.value = item.text;
   input.maxLength = 200;
+  input.enterKeyHint = 'done';
   input.setAttribute('aria-label', 'Editar item');
 
   app.editingId = item.id;
@@ -349,16 +579,154 @@ function startEditing(li, item) {
   input.select();
 }
 
-function removeItem(item) {
+async function removeItem(item, li) {
   const boardId = app.activeId;
-  run(app.store.removeItem(boardId, item.id)).then((ok) => {
-    if (!ok) return;
-    toast('Item removido', {
-      label: 'Desfazer',
-      run: () => run(app.store.restoreItem(boardId, item)),
-    });
+  li?.classList.add('leaving');
+  await wait(180);
+  const ok = await run(app.store.removeItem(boardId, item.id));
+  if (!ok) {
+    li?.classList.remove('leaving');
+    return;
+  }
+  toast('Item removido', {
+    label: 'Desfazer',
+    run: () => run(app.store.restoreItem(boardId, item)),
   });
 }
+
+/* ------------------------------------------------- Reordenar (arrastar) */
+
+/** Calcula um `order` entre os vizinhos para pôr o item na posição `index`. */
+function orderForPosition(list, index) {
+  const prev = list[index - 1];
+  const next = list[index];
+  if (prev && next) return (prev.order + next.order) / 2;
+  if (prev) return prev.order + 1000;
+  if (next) return next.order - 1000;
+  return Date.now();
+}
+
+function commitMove(item, targetIndex) {
+  const others = app.items.filter((i) => !i.done && i.id !== item.id);
+  const order = orderForPosition(others, targetIndex);
+  return run(app.store.updateItem(app.activeId, item.id, { order })).then((ok) => {
+    if (!ok) renderContent();
+  });
+}
+
+function startDrag(event, li, item) {
+  if (!canEdit() || event.button > 0) return;
+  event.preventDefault();
+
+  const list = $('list');
+  const rows = [...list.children];
+  const index = rows.indexOf(li);
+  if (index === -1) return;
+
+  const rects = rows.map((row) => row.getBoundingClientRect());
+  const step = rects.length > 1 ? rects[1].top - rects[0].top : rects[0].height;
+  const startY = event.clientY;
+  let target = index;
+
+  app.dragging = true;
+  li.classList.add('dragging');
+  list.classList.add('is-dragging');
+  const grip = event.currentTarget;
+  grip.setPointerCapture?.(event.pointerId);
+
+  const onMove = (e) => {
+    const dy = e.clientY - startY;
+    li.style.transform = `translateY(${dy}px) scale(1.02)`;
+    const center = rects[index].top + rects[index].height / 2 + dy;
+
+    target = index;
+    for (let i = 0; i < rows.length; i += 1) {
+      if (i === index) continue;
+      const mid = rects[i].top + rects[i].height / 2;
+      if (i > index && center > mid) target = i;
+      if (i < index && center < mid && target >= index) target = i;
+    }
+    for (let i = 0; i < rows.length; i += 1) {
+      if (i === index) continue;
+      let shift = 0;
+      if (index < target && i > index && i <= target) shift = -step;
+      if (index > target && i >= target && i < index) shift = step;
+      rows[i].style.transform = shift ? `translateY(${shift}px)` : '';
+    }
+  };
+
+  const onUp = () => {
+    grip.removeEventListener('pointermove', onMove);
+    grip.removeEventListener('pointerup', onUp);
+    grip.removeEventListener('pointercancel', onUp);
+    list.classList.remove('is-dragging');
+    li.classList.remove('dragging');
+    app.dragging = false;
+
+    if (target === index) {
+      for (const row of rows) row.style.transform = '';
+      if (app.pendingItemsRender) {
+        app.pendingItemsRender = false;
+        renderContent();
+      }
+      return;
+    }
+    // As linhas ficam deslocadas até a lista ser redesenhada; o FLIP parte
+    // dessas posições e o movimento termina sem salto.
+    app.pendingItemsRender = false;
+    commitMove(item, target);
+  };
+
+  grip.addEventListener('pointermove', onMove);
+  grip.addEventListener('pointerup', onUp);
+  grip.addEventListener('pointercancel', onUp);
+}
+
+/** Setas ↑ ↓ no botão de arrastar movem o item sem precisar do mouse. */
+function moveWithKeyboard(event, item) {
+  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+  event.preventDefault();
+  const pending = app.items.filter((i) => !i.done);
+  const index = pending.findIndex((i) => i.id === item.id);
+  const target = index + (event.key === 'ArrowUp' ? -1 : 1);
+  if (index === -1 || target < 0 || target >= pending.length) return;
+  commitMove(item, target).then(() => {
+    $('list').querySelector(`[data-id="${item.id}"] .grip`)?.focus();
+  });
+}
+
+/* ----------------------------------------------------------- Comemoração */
+
+function celebrate(origin) {
+  toast('Tudo feito! 🎉');
+  if (reducedMotion.matches || !origin) return;
+  const rect = origin.getBoundingClientRect();
+  const x = rect.left + rect.width / 2;
+  const y = rect.top + rect.height / 2;
+  const colors = PALETTE.map(hexOf);
+
+  for (let i = 0; i < 36; i += 1) {
+    const piece = document.createElement('span');
+    piece.className = 'confetti';
+    piece.style.background = colors[i % colors.length];
+    document.body.append(piece);
+
+    const angle = Math.random() * Math.PI * 2;
+    const speed = 80 + Math.random() * 160;
+    const dx = Math.cos(angle) * speed;
+    const dy = Math.sin(angle) * speed - 120;
+    const spin = (Math.random() - 0.5) * 720;
+
+    piece.animate([
+      { transform: `translate(${x}px, ${y}px) rotate(0deg)`, opacity: 1 },
+      { transform: `translate(${x + dx}px, ${y + dy}px) rotate(${spin / 2}deg)`, opacity: 1, offset: 0.55 },
+      { transform: `translate(${x + dx * 1.2}px, ${y + dy + 260}px) rotate(${spin}deg)`, opacity: 0 },
+    ], { duration: 1200 + Math.random() * 500, easing: 'cubic-bezier(0.2, 0.7, 0.4, 1)' })
+      .finished.finally(() => piece.remove());
+  }
+}
+
+/* --------------------------------------------------------- Trocar quadro */
 
 function selectBoard(id) {
   if (app.activeId === id) return;
@@ -367,6 +735,14 @@ function selectBoard(id) {
   syncItemsSubscription();
   renderBoards();
   renderPanel();
+
+  const panel = $('panel');
+  panel.classList.remove('switching');
+  void panel.offsetWidth;
+  panel.classList.add('switching');
+  $('board-icon').classList.remove('pop');
+  void $('board-icon').offsetWidth;
+  $('board-icon').classList.add('pop');
 
   const board = activeBoard();
   if (board && app.store.registerProfile) {
@@ -392,9 +768,10 @@ function renderAgenda() {
   ensureCalState();
   renderCalendar();
   renderAgendaDay();
+  app.seenIds = new Set(app.items.map((i) => i.id));
 }
 
-function renderCalendar() {
+function renderCalendar(direction = 0) {
   const { year, month } = app.calMonth;
   $('cal-label').textContent = formatMonthYear(year, month);
 
@@ -416,6 +793,13 @@ function renderCalendar() {
   const grid = $('cal-grid');
   grid.textContent = '';
   const today = todayISO();
+
+  if (direction) {
+    grid.style.setProperty('--from', `${direction * 16}px`);
+    grid.classList.remove('slide');
+    void grid.offsetWidth;
+    grid.classList.add('slide');
+  }
 
   for (const week of monthMatrix(year, month)) {
     for (const cell of week) {
@@ -444,8 +828,10 @@ function renderCalendar() {
       btn.addEventListener('click', () => {
         app.calSelected = cell.iso;
         const d = parseISO(cell.iso);
+        const changedMonth = d.getMonth() !== app.calMonth.month;
+        const dir = d < new Date(app.calMonth.year, app.calMonth.month, 1) ? -1 : 1;
         app.calMonth = { year: d.getFullYear(), month: d.getMonth() };
-        renderCalendar();
+        renderCalendar(changedMonth ? dir : 0);
         renderAgendaDay();
       });
 
@@ -464,8 +850,10 @@ function renderAgendaDay() {
 
   const events = app.items.filter((item) => item.date === app.calSelected);
   const list = $('agenda-list');
-  list.textContent = '';
-  for (const event of events) list.append(buildEvent(event, editable));
+  flip([list], () => {
+    list.textContent = '';
+    for (const event of events) list.append(buildEvent(event, editable));
+  });
   $('agenda-empty').hidden = events.length > 0;
 }
 
@@ -473,21 +861,9 @@ function buildEvent(item, editable) {
   const li = document.createElement('li');
   li.className = item.done ? 'event done' : 'event';
   li.dataset.id = item.id;
+  if (app.seenIds && !app.seenIds.has(item.id)) li.classList.add('enter');
 
-  const label = document.createElement('label');
-  label.className = 'check';
-  const checkbox = document.createElement('input');
-  checkbox.type = 'checkbox';
-  checkbox.checked = item.done;
-  checkbox.disabled = !editable;
-  checkbox.setAttribute('aria-label', item.text);
-  checkbox.addEventListener('change', () => {
-    run(app.store.updateItem(app.activeId, item.id, { done: checkbox.checked }));
-  });
-  const box = document.createElement('span');
-  box.className = 'box';
-  box.setAttribute('aria-hidden', 'true');
-  label.append(checkbox, box);
+  li.append(buildCheck(item, editable, li));
 
   let timeEl;
   if (editable) {
@@ -503,29 +879,11 @@ function buildEvent(item, editable) {
   } else {
     timeEl = document.createElement('span');
     timeEl.className = 'event-time';
-    timeEl.textContent = item.time || '—';
+    timeEl.textContent = item.time || 'Dia todo';
   }
 
-  const text = document.createElement('span');
-  text.className = 'text';
-  text.textContent = item.text;
-  if (editable) {
-    text.title = 'Toque duas vezes para editar';
-    text.addEventListener('dblclick', () => startEditing(li, item));
-  }
-
-  li.append(label, timeEl, text);
-
-  if (editable) {
-    const del = document.createElement('button');
-    del.type = 'button';
-    del.className = 'del';
-    del.textContent = '×';
-    del.setAttribute('aria-label', `Remover "${item.text}"`);
-    del.addEventListener('click', () => removeItem(item));
-    li.append(del);
-  }
-
+  li.append(timeEl, buildText(item, editable, li));
+  if (editable) li.append(buildDelete(item, li));
   return li;
 }
 
@@ -536,7 +894,12 @@ async function addEvent(event) {
   const text = $('agenda-text').value.trim();
   const date = $('agenda-date').value || app.calSelected;
   const time = $('agenda-time').value || '';
-  if (!text || !isValidISODate(date)) return;
+  if (!text) {
+    $('agenda-text').focus();
+    shake($('agenda-text'));
+    return;
+  }
+  if (!isValidISODate(date)) return;
 
   $('agenda-text').value = '';
   $('agenda-time').value = '';
@@ -555,7 +918,39 @@ function shiftMonth(delta) {
   ensureCalState();
   const d = new Date(app.calMonth.year, app.calMonth.month + delta, 1);
   app.calMonth = { year: d.getFullYear(), month: d.getMonth() };
-  renderCalendar();
+  renderCalendar(delta);
+}
+
+function shake(el) {
+  el.classList.remove('shake');
+  void el.offsetWidth;
+  el.classList.add('shake');
+}
+
+/* ------------------------------------------------------- Confirmação */
+
+/** Substitui o confirm() do navegador por um diálogo com a cara do app. */
+function confirmAction({ title, text, ok = 'Excluir' }) {
+  return new Promise((resolve) => {
+    const dlg = $('dlg-confirm');
+    $('confirm-title').textContent = title;
+    $('confirm-text').textContent = text;
+    $('confirm-ok').textContent = ok;
+
+    let answered = false;
+    const answer = (value) => {
+      if (answered) return;
+      answered = true;
+      if (dlg.open) dlg.close();
+      resolve(value);
+    };
+
+    $('confirm-ok').onclick = () => answer(true);
+    $('confirm-cancel').onclick = () => answer(false);
+    dlg.addEventListener('close', () => answer(false), { once: true });
+    dlg.showModal();
+    $('confirm-cancel').focus();
+  });
 }
 
 /* --------------------------------------------------------- Quadro: diálogo */
@@ -563,47 +958,91 @@ function shiftMonth(delta) {
 function buildEmojiPicker() {
   const picker = $('emoji-picker');
   picker.textContent = '';
-  for (const emoji of EMOJIS) {
+  const choices = EMOJIS.includes(app.pickedEmoji) ? EMOJIS : [app.pickedEmoji, ...EMOJIS];
+  for (const emoji of choices) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'emoji';
     btn.textContent = emoji;
     btn.dataset.emoji = emoji;
+    btn.setAttribute('aria-label', `Ícone ${emoji}`);
     btn.setAttribute('aria-pressed', String(emoji === app.pickedEmoji));
     btn.addEventListener('click', () => {
       app.pickedEmoji = emoji;
       for (const other of picker.children) {
         other.setAttribute('aria-pressed', String(other.dataset.emoji === emoji));
       }
+      renderBoardPreview();
     });
     picker.append(btn);
   }
+}
+
+function buildColorPicker() {
+  const picker = $('color-picker');
+  picker.textContent = '';
+  for (const color of PALETTE) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'swatch';
+    btn.dataset.color = color.id;
+    btn.style.setProperty('--swatch', hexOf(color));
+    btn.title = color.name;
+    btn.setAttribute('aria-label', `Cor ${color.name}`);
+    btn.setAttribute('aria-pressed', String(color.id === app.pickedColor));
+    btn.addEventListener('click', () => {
+      app.pickedColor = color.id;
+      for (const other of picker.children) {
+        other.setAttribute('aria-pressed', String(other.dataset.color === color.id));
+      }
+      renderBoardPreview();
+    });
+    picker.append(btn);
+  }
+}
+
+/** A prévia e o próprio diálogo assumem a cor escolhida enquanto se edita. */
+function renderBoardPreview() {
+  const color = PALETTE.find((p) => p.id === app.pickedColor) || PALETTE[0];
+  $('dlg-board').style.setProperty('--accent', hexOf(color));
+  $('preview-icon').textContent = app.pickedEmoji;
+  $('preview-name').textContent = $('board-name').value.trim()
+    || (app.boardDialogMode === 'edit' ? 'Sem nome' : 'Novo quadro');
 }
 
 function selectedBoardType() {
   return document.querySelector('input[name="board-type"]:checked')?.value === 'agenda' ? 'agenda' : 'list';
 }
 
+function nextFreeColor() {
+  const used = new Set(app.boards.map((b) => colorOf(b).id));
+  return (PALETTE.find((p) => !used.has(p.id)) || PALETTE[app.boards.length % PALETTE.length]).id;
+}
+
 function openBoardDialog(mode) {
   const board = activeBoard();
   app.boardDialogMode = mode;
-  const editingAgenda = mode === 'edit' && board ? board.type === 'agenda' : false;
+  const editing = mode === 'edit' && board;
+  const editingAgenda = editing ? board.type === 'agenda' : false;
 
   // O tipo só é escolhido na criação; um quadro existente não muda de tipo.
-  $('type-field').hidden = mode === 'edit';
+  $('type-field').hidden = Boolean(editing);
   const typeValue = editingAgenda ? 'agenda' : 'list';
   const radio = document.querySelector(`input[name="board-type"][value="${typeValue}"]`);
   if (radio) radio.checked = true;
 
-  app.pickedEmoji = mode === 'edit' && board ? board.icon : (typeValue === 'agenda' ? '📅' : EMOJIS[0]);
+  app.pickedEmoji = editing ? board.icon : EMOJIS[0];
+  app.pickedColor = editing ? colorOf(board).id : nextFreeColor();
 
-  $('dlg-board-title').textContent = mode === 'edit' ? 'Editar quadro' : 'Novo quadro';
-  $('board-name').value = mode === 'edit' && board ? board.name : '';
-  $('board-delete').hidden = mode !== 'edit';
+  $('dlg-board-title').textContent = editing ? 'Editar quadro' : 'Novo quadro';
+  $('board-name').value = editing ? board.name : '';
+  $('board-delete').hidden = !editing;
 
   buildEmojiPicker();
+  buildColorPicker();
+  renderBoardPreview();
   $('dlg-board').showModal();
-  $('board-name').focus();
+  if (!editing) $('board-name').focus();
 }
 
 async function submitBoardDialog() {
@@ -611,17 +1050,19 @@ async function submitBoardDialog() {
   if (!name) return;
 
   if (app.boardDialogMode === 'edit') {
-    await run(app.store.updateBoard(app.activeId, { name, icon: app.pickedEmoji }));
+    await run(app.store.updateBoard(app.activeId, { name, icon: app.pickedEmoji, color: app.pickedColor }));
     return;
   }
 
   try {
-    const id = await app.store.createBoard({ name, icon: app.pickedEmoji, type: selectedBoardType() });
-    app.activeId = id;
-    localStorage.setItem(activeKey(), id);
-    syncItemsSubscription();
-    renderBoards();
-    renderPanel();
+    const id = await app.store.createBoard({
+      name,
+      icon: app.pickedEmoji,
+      color: app.pickedColor,
+      type: selectedBoardType(),
+    });
+    selectBoard(id);
+    if (selectedBoardType() === 'list') $('composer-input').focus();
   } catch (err) {
     console.error(err);
     toast(describeError(err));
@@ -631,50 +1072,95 @@ async function submitBoardDialog() {
 async function deleteActiveBoard() {
   const board = activeBoard();
   if (!board) return;
-  if (!confirm(`Excluir o quadro "${board.name}" e todos os seus itens? Isso não pode ser desfeito.`)) return;
+  const ok = await confirmAction({
+    title: `Excluir "${board.name}"?`,
+    text: board.shared
+      ? 'O quadro e todos os itens somem para você e para todas as pessoas com quem ele foi compartilhado. Não dá para desfazer.'
+      : 'O quadro e todos os itens serão apagados. Não dá para desfazer.',
+    ok: 'Excluir quadro',
+  });
+  if (!ok) return;
   $('dlg-board').close();
   await run(app.store.deleteBoard(board.id), 'Quadro excluído');
 }
 
-/* -------------------------------------------------------- Membros: diálogo */
+async function clearDone() {
+  const count = app.items.filter((i) => i.done).length;
+  if (!count) return;
+  const ok = await confirmAction({
+    title: 'Limpar concluídos?',
+    text: `${countLabel(count, 'item concluído será apagado', 'itens concluídos serão apagados')}.`,
+    ok: 'Limpar',
+  });
+  if (!ok) return;
+  for (const li of $('done-list').children) li.classList.add('leaving');
+  await wait(180);
+  await run(app.store.clearDone(app.activeId), 'Concluídos apagados');
+}
+
+/* ---------------------------------------------------- Compartilhar: diálogo */
+
+function inviteMessage(board, email) {
+  const url = `${location.origin}${location.pathname}`;
+  return `Oi! Te convidei para o quadro "${board.icon} ${board.name}" no Quadro Branco. ` +
+    `É só abrir ${url} e entrar com a conta Google ${email} — o quadro já vai estar lá.`;
+}
 
 function openMembersDialog() {
   const board = activeBoard();
   if (!board) return;
+  $('invite-sent').hidden = true;
+  $('invite-error').hidden = true;
+  $('invite-email').value = '';
+  renderMembersDialog();
+  $('dlg-members').showModal();
+  if (!$('form-invite').hidden && matchMedia('(hover: hover)').matches) $('invite-email').focus();
+}
 
-  const list = $('members-list');
-  const intro = $('members-intro');
-  list.textContent = '';
+function renderMembersDialog() {
+  const board = activeBoard();
+  if (!board) return;
+
+  $('members-title').textContent = `Compartilhar "${board.name}"`;
 
   if (!app.store.capabilities.sharing) {
-    intro.textContent = 'O compartilhamento só funciona com a conta Google. Entre na sua conta para convidar outras pessoas para este quadro.';
+    $('share-locked').hidden = false;
+    $('btn-share-signin').hidden = !isConfigured();
+    $('share-locked-text').textContent = isConfigured()
+      ? 'Entre com sua conta Google para convidar quem você quiser. O que um marcar aparece na hora para o outro.'
+      : 'O compartilhamento precisa da conta Google, que ainda não foi configurada neste app (veja o README).';
     $('form-invite').hidden = true;
+    $('members-block').hidden = true;
     $('btn-leave').hidden = true;
-    $('dlg-members').showModal();
+    $('members-actions').hidden = true;
     return;
   }
+  $('members-actions').hidden = false;
 
   const isOwner = board.myRole === 'owner';
-  intro.textContent = isOwner
-    ? 'Convide pelo e-mail da conta Google. O quadro aparece para a pessoa assim que ela entrar.'
-    : `Este quadro pertence a ${board.ownerEmail}.`;
-
-  for (const email of board.memberEmails) {
-    list.append(buildMemberRow(board, email, isOwner));
-  }
-
+  $('share-locked').hidden = true;
   $('form-invite').hidden = !isOwner;
+  $('members-block').hidden = false;
   $('btn-leave').hidden = isOwner;
-  $('dlg-members').showModal();
+  $('members-heading').textContent = `Quem tem acesso (${board.memberEmails.length})`;
+
+  const list = $('members-list');
+  list.textContent = '';
+  const ordered = [...board.memberEmails].sort((a, b) => {
+    const rank = (email) => (board.roles[email] === 'owner' ? 0 : email === app.store.me ? 1 : 2);
+    return rank(a) - rank(b);
+  });
+  for (const email of ordered) list.append(buildMemberRow(board, email, isOwner));
 }
 
 function buildMemberRow(board, email, isOwner) {
   const role = board.roles[email] || 'viewer';
   const profile = board.profiles?.[email];
   const isMe = email === app.store.me;
+  const pending = !profile;
 
   const li = document.createElement('li');
-  li.className = 'member';
+  li.className = pending ? 'member pending' : 'member';
 
   const avatar = document.createElement('span');
   avatar.className = 'member-avatar';
@@ -682,11 +1168,11 @@ function buildMemberRow(board, email, isOwner) {
     const img = document.createElement('img');
     img.src = profile.photo;
     img.alt = '';
-    img.width = 34;
-    img.height = 34;
+    img.width = 40;
+    img.height = 40;
     avatar.append(img);
   } else {
-    avatar.textContent = initialOf(profile?.name || email);
+    avatar.textContent = pending ? '✉️' : initialOf(profile?.name || email);
   }
 
   const info = document.createElement('div');
@@ -694,84 +1180,161 @@ function buildMemberRow(board, email, isOwner) {
 
   const name = document.createElement('strong');
   name.textContent = (profile?.name || email) + (isMe ? ' (você)' : '');
+  info.append(name);
 
-  const detail = document.createElement('span');
-  detail.textContent = profile ? email : `${email} — ainda não entrou`;
+  if (pending) {
+    const badge = document.createElement('span');
+    badge.className = 'pending-badge';
+    badge.textContent = 'Ainda não entrou';
+    if (isOwner) {
+      const resend = document.createElement('button');
+      resend.type = 'button';
+      resend.textContent = 'Avisar de novo';
+      resend.addEventListener('click', () => showInviteSent(board, email, true));
+      badge.append(' · ', resend);
+    }
+    info.append(badge);
+  } else {
+    const detail = document.createElement('span');
+    detail.textContent = email;
+    info.append(detail);
+  }
 
-  info.append(name, detail);
   li.append(avatar, info);
 
   if (role === 'owner') {
     const tag = document.createElement('span');
-    tag.className = 'role-tag';
+    tag.className = 'role-tag owner';
     tag.textContent = ROLE_LABEL.owner;
     li.append(tag);
     return li;
   }
 
-  if (isOwner) {
-    const select = document.createElement('select');
-    select.className = 'role-select';
-    select.setAttribute('aria-label', `Permissão de ${email}`);
-    for (const value of ['editor', 'viewer']) {
-      const option = document.createElement('option');
-      option.value = value;
-      option.textContent = ROLE_LABEL[value];
-      option.selected = value === role;
-      select.append(option);
-    }
-    select.addEventListener('change', async () => {
-      await run(app.store.setMemberRole(board, email, select.value));
-      refreshMembersDialog();
-    });
-
-    const remove = document.createElement('button');
-    remove.type = 'button';
-    remove.className = 'del';
-    remove.textContent = '×';
-    remove.setAttribute('aria-label', `Remover ${email}`);
-    remove.addEventListener('click', async () => {
-      await run(app.store.removeMember(board, email), 'Membro removido');
-      refreshMembersDialog();
-    });
-
-    li.append(select, remove);
-  } else {
+  if (!isOwner) {
     const tag = document.createElement('span');
     tag.className = 'role-tag';
     tag.textContent = ROLE_LABEL[role];
     li.append(tag);
+    return li;
   }
 
+  const select = document.createElement('select');
+  select.className = 'role-select';
+  select.setAttribute('aria-label', `Permissão de ${email}`);
+  for (const value of ['editor', 'viewer']) {
+    const option = document.createElement('option');
+    option.value = value;
+    option.textContent = ROLE_LABEL[value];
+    option.selected = value === role;
+    select.append(option);
+  }
+  select.addEventListener('change', () => {
+    run(app.store.setMemberRole(activeBoard() || board, email, select.value), 'Permissão atualizada');
+  });
+
+  // Remover pede um segundo toque: o botão vira "Remover?" por alguns segundos.
+  const remove = document.createElement('button');
+  remove.type = 'button';
+  remove.className = 'del';
+  remove.append(svgIcon('close'));
+  remove.setAttribute('aria-label', `Remover ${email}`);
+  remove.title = 'Remover do quadro';
+  let armed = null;
+  remove.addEventListener('click', async () => {
+    if (!armed) {
+      remove.textContent = 'Remover?';
+      remove.classList.add('confirming');
+      armed = setTimeout(() => {
+        armed = null;
+        remove.textContent = '';
+        remove.append(svgIcon('close'));
+        remove.classList.remove('confirming');
+      }, 3000);
+      return;
+    }
+    clearTimeout(armed);
+    li.classList.add('leaving');
+    await run(app.store.removeMember(activeBoard() || board, email), 'Pessoa removida do quadro');
+  });
+
+  li.append(select, remove);
   return li;
 }
 
-function refreshMembersDialog() {
-  if ($('dlg-members').open) openMembersDialog();
+function showInviteSent(board, email, isReminder = false) {
+  const message = inviteMessage(board, email);
+  $('invite-sent-title').textContent = isReminder ? `Avisar ${email}` : `Pronto! ${email} já tem acesso`;
+  $('invite-sent-note').textContent = 'O app não manda e-mail sozinho. Mande o convite para a pessoa entrar com essa conta Google:';
+  $('share-whatsapp').href = `https://wa.me/?text=${encodeURIComponent(message)}`;
+
+  const native = $('share-native');
+  native.hidden = typeof navigator.share !== 'function';
+  native.onclick = () => {
+    navigator.share({ title: 'Quadro Branco', text: message }).catch(() => {});
+  };
+
+  $('share-copy').onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(message);
+      toast('Convite copiado! Cole na conversa com a pessoa.');
+    } catch {
+      toast('Não deu para copiar automaticamente.');
+    }
+  };
+
+  const box = $('invite-sent');
+  box.hidden = true;
+  void box.offsetWidth;
+  box.hidden = false;
+  box.scrollIntoView({ block: 'nearest', behavior: reducedMotion.matches ? 'auto' : 'smooth' });
+}
+
+function showInviteError(message) {
+  const error = $('invite-error');
+  error.textContent = message;
+  error.hidden = false;
+  shake($('invite-email'));
+  $('invite-email').focus();
 }
 
 async function submitInvite(event) {
   event.preventDefault();
   const board = activeBoard();
+  if (!board) return;
+
   const email = normalizeEmail($('invite-email').value);
-  if (!board || !email) return;
+  $('invite-error').hidden = true;
 
-  if (board.memberEmails.includes(email)) {
-    toast('Essa pessoa já está no quadro');
-    return;
-  }
+  if (!email) return showInviteError('Digite o e-mail da conta Google da pessoa.');
+  if (!isValidEmail(email)) return showInviteError('Esse e-mail parece incompleto. Confira e tente de novo.');
+  if (email === app.store.me) return showInviteError('Esse é o seu próprio e-mail. 🙂');
+  if (board.memberEmails.includes(email)) return showInviteError('Essa pessoa já está no quadro.');
 
-  const ok = await run(app.store.addMember(board, email, $('invite-role').value), `${email} convidado`);
-  if (ok) {
-    $('invite-email').value = '';
-    refreshMembersDialog();
-  }
+  const role = document.querySelector('input[name="invite-role"]:checked')?.value === 'viewer' ? 'viewer' : 'editor';
+  const submit = $('invite-submit');
+  submit.disabled = true;
+  submit.textContent = 'Convidando…';
+
+  const ok = await run(app.store.addMember(board, email, role));
+
+  submit.disabled = false;
+  submit.textContent = 'Convidar';
+  if (!ok) return;
+
+  $('invite-email').value = '';
+  renderMembersDialog();
+  showInviteSent(activeBoard() || board, email);
 }
 
 async function leaveBoard() {
   const board = activeBoard();
   if (!board) return;
-  if (!confirm(`Sair do quadro "${board.name}"? Você perderá o acesso até ser convidado de novo.`)) return;
+  const ok = await confirmAction({
+    title: `Sair de "${board.name}"?`,
+    text: 'Você perde o acesso até ser convidado de novo.',
+    ok: 'Sair do quadro',
+  });
+  if (!ok) return;
   $('dlg-members').close();
   await run(app.store.leaveBoard(board), 'Você saiu do quadro');
 }
@@ -785,6 +1348,15 @@ async function handleSignIn() {
     console.error(err);
     toast(describeError(err));
   }
+}
+
+function openAccountDialog() {
+  $('account-name').textContent = app.user?.name || '';
+  $('account-email').textContent = app.user?.email || '';
+  const photo = $('account-photo');
+  photo.hidden = !app.user?.photo;
+  if (app.user?.photo) photo.src = app.user.photo;
+  $('dlg-account').showModal();
 }
 
 async function handleUser(user) {
@@ -858,33 +1430,62 @@ function setupInstall() {
 
 function registerServiceWorker() {
   if (!('serviceWorker' in navigator) || !location.protocol.startsWith('http')) return;
+  const hadController = Boolean(navigator.serviceWorker.controller);
+
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('sw.js').catch((err) => {
-      console.warn('Service worker não registrado.', err);
-    });
+    navigator.serviceWorker.register('sw.js')
+      .then((reg) => {
+        reg.addEventListener('updatefound', () => {
+          const worker = reg.installing;
+          worker?.addEventListener('statechange', () => {
+            // Só avisa em atualizações, não na primeira instalação.
+            if (worker.state === 'activated' && hadController) {
+              toast('Nova versão do app disponível', { label: 'Atualizar', run: () => location.reload() });
+            }
+          });
+        });
+      })
+      .catch((err) => {
+        console.warn('Service worker não registrado.', err);
+      });
   });
 }
 
 /* -------------------------------------------------------------- Início */
 
 function bindUi() {
-  $('composer').addEventListener('submit', (event) => {
+  const composer = $('composer');
+  const composerInput = $('composer-input');
+  const syncComposer = () => composer.classList.toggle('is-empty', !composerInput.value.trim());
+  composerInput.addEventListener('input', syncComposer);
+  syncComposer();
+
+  composer.addEventListener('submit', (event) => {
     event.preventDefault();
-    const input = $('composer-input');
-    const text = input.value.trim();
-    if (!text || !app.activeId) return;
-    input.value = '';
-    input.focus();
+    const text = composerInput.value.trim();
+    if (!text || !app.activeId) {
+      composerInput.focus();
+      return;
+    }
+    composerInput.value = '';
+    syncComposer();
+    composerInput.focus();
     run(app.store.addItem(app.activeId, text));
   });
 
-  $('btn-clear').addEventListener('click', () => run(app.store.clearDone(app.activeId)));
+  $('btn-clear').addEventListener('click', clearDone);
+  $('done-toggle').addEventListener('click', () => {
+    app.showDone = !app.showDone;
+    writePref('showDone', app.showDone);
+    renderContent();
+  });
 
   $('btn-new-board').addEventListener('click', () => openBoardDialog('create'));
   $('btn-first-board').addEventListener('click', () => openBoardDialog('create'));
   $('btn-board-edit').addEventListener('click', () => openBoardDialog('edit'));
   $('form-board').addEventListener('submit', () => submitBoardDialog());
   $('board-delete').addEventListener('click', deleteActiveBoard);
+  $('board-name').addEventListener('input', renderBoardPreview);
 
   // Ao alternar o tipo, sugere o ícone padrão correspondente.
   for (const radio of document.querySelectorAll('input[name="board-type"]')) {
@@ -892,6 +1493,7 @@ function bindUi() {
       if (radio.value === 'agenda' && app.pickedEmoji === EMOJIS[0]) app.pickedEmoji = '📅';
       else if (radio.value === 'list' && app.pickedEmoji === '📅') app.pickedEmoji = EMOJIS[0];
       buildEmojiPicker();
+      renderBoardPreview();
     });
   }
 
@@ -908,17 +1510,16 @@ function bindUi() {
 
   $('btn-members').addEventListener('click', openMembersDialog);
   $('form-invite').addEventListener('submit', submitInvite);
+  $('invite-email').addEventListener('input', () => { $('invite-error').hidden = true; });
   $('btn-leave').addEventListener('click', leaveBoard);
-
-  $('btn-signin').addEventListener('click', handleSignIn);
-  $('btn-account').addEventListener('click', () => {
-    $('account-name').textContent = app.user?.name || '';
-    $('account-email').textContent = app.user?.email || '';
-    const photo = $('account-photo');
-    photo.hidden = !app.user?.photo;
-    if (app.user?.photo) photo.src = app.user.photo;
-    $('dlg-account').showModal();
+  $('btn-share-signin').addEventListener('click', () => {
+    $('dlg-members').close();
+    handleSignIn();
   });
+
+  $('status').addEventListener('click', handleStatusClick);
+  $('btn-signin').addEventListener('click', handleSignIn);
+  $('btn-account').addEventListener('click', openAccountDialog);
   $('btn-signout').addEventListener('click', async () => {
     $('dlg-account').close();
     await run(signOutUser());
@@ -927,6 +1528,18 @@ function bindUi() {
   for (const button of document.querySelectorAll('[data-close]')) {
     button.addEventListener('click', () => button.closest('dialog').close());
   }
+
+  // Tocar fora de um diálogo (no fundo escurecido) fecha o diálogo.
+  for (const dialog of document.querySelectorAll('dialog')) {
+    dialog.addEventListener('click', (event) => {
+      if (event.target !== dialog) return;
+      const r = dialog.getBoundingClientRect();
+      const inside = event.clientX >= r.left && event.clientX <= r.right && event.clientY >= r.top && event.clientY <= r.bottom;
+      if (!inside) dialog.close();
+    });
+  }
+
+  $('dlg-board').addEventListener('close', () => $('dlg-board').style.removeProperty('--accent'));
 
   $('boards').addEventListener('keydown', (event) => {
     if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
@@ -937,6 +1550,13 @@ function bindUi() {
     const next = app.boards[(index + step + app.boards.length) % app.boards.length];
     selectBoard(next.id);
     $('boards').querySelector(`[data-id="${next.id}"]`)?.focus();
+  });
+
+  window.addEventListener('online', renderStatus);
+  window.addEventListener('offline', renderStatus);
+  darkQuery.addEventListener('change', () => {
+    applyTheme();
+    renderBoards();
   });
 }
 
@@ -949,8 +1569,8 @@ function start() {
   useStore(app.localStore, 'local');
 
   watchUser(handleUser).catch((err) => {
-    console.error(err);
-    toast(describeError(err));
+    // Sem rede na primeira visita o SDK de login não carrega; o modo local segue normal.
+    console.warn('Login indisponível agora.', err);
   });
 }
 

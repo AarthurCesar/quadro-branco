@@ -23,6 +23,11 @@ export function normalizeEmail(email) {
   return String(email || '').trim().toLowerCase();
 }
 
+/** Validação simples: algo@dominio.tld, sem espaços. */
+export function isValidEmail(email) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(email || ''));
+}
+
 /* ---------------------------------------------------------------- Datas
  * Datas de agenda são guardadas como texto 'AAAA-MM-DD' e a hora como 'HH:MM',
  * sempre montados a partir dos componentes locais — nunca de UTC — para o dia
@@ -169,5 +174,9 @@ export function describeError(err) {
   if (code.includes('popup-closed-by-user')) return 'Login cancelado.';
   if (code.includes('network-request-failed')) return 'Falha de rede ao falar com o servidor.';
   if (code.includes('unauthorized-domain')) return 'Este domínio não está autorizado no Firebase.';
+  const message = String(err?.message || '');
+  if (/dynamically imported module|importing a module script failed|failed to fetch/i.test(message)) {
+    return 'Sem conexão agora. Seus quadros continuam salvos neste aparelho.';
+  }
   return err && err.message ? err.message : 'Algo deu errado.';
 }
