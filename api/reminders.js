@@ -6,7 +6,9 @@
  * ou com  ?key=<CRON_SECRET>  na URL. Veja a seção "Lembretes" do README.
  *
  * Para cada aparelho inscrito (pushSubs), procura os compromissos das agendas
- * de que a pessoa participa e envia o aviso quando chega a hora configurada.
+ * de que a pessoa participa e envia o aviso quando vence um passo do
+ * cronograma (js/schedule.js): a antecedência escolhida e, por padrão, os
+ * lembretes progressivos do último dia.
  * O registro em pushLog garante que o mesmo aviso não sai duas vezes, mesmo
  * que duas execuções se sobreponham.
  */
@@ -14,9 +16,8 @@ import { createHash } from 'node:crypto';
 import webpush from 'web-push';
 import { Timestamp } from 'firebase-admin/firestore';
 import { firestore, isoInZone, validTimeZone, zonedToUtc } from './_lib.js';
+import { DAY, describeCountdown, planReminder } from '../js/schedule.js';
 
-const DAY = 24 * 60 * 60 * 1000;
-const WINDOW_MS = 15 * 60 * 1000; // tolera atrasos do agendador
 const ALL_DAY_TIME = '08:00';
 const DEFAULT_TZ = 'America/Sao_Paulo';
 const TIME_RE = /^\d{2}:\d{2}$/;
@@ -30,11 +31,9 @@ function authorized(req) {
   return header === `Bearer ${secret}` || key === secret;
 }
 
-function reminderAt(item, lead, tz) {
+function eventAt(item, tz) {
   const hasTime = TIME_RE.test(item.time || '');
-  const at = zonedToUtc(item.date, hasTime ? item.time : ALL_DAY_TIME, tz);
-  const due = hasTime ? at - lead * 60 * 1000 : (lead >= 1440 ? at - DAY : at);
-  return { at, due, hasTime };
+  return { at: zonedToUtc(item.date, hasTime ? item.time : ALL_DAY_TIME, tz), hasTime };
 }
 
 function describeWhen(item, now, tz, hasTime) {
@@ -107,12 +106,21 @@ export default async function handler(req, res) {
         for (const sub of subs) {
           const tz = validTimeZone(sub.tz) ? sub.tz : DEFAULT_TZ;
           const lead = Number.isFinite(sub.lead) ? sub.lead : 15;
-          const { at, due, hasTime } = reminderAt(item, lead, tz);
-          // Avisa quando a hora do aviso chegou e o compromisso ainda não
-          // passou. Inclui o caso de um compromisso criado com menos
-          // antecedência do que a escolhida (ex.: daqui a 5 min, aviso de 15).
-          if (due > now || at < now - WINDOW_MS) continue;
-          jobs.push({ sub, board, boardId: boardDoc.id, item, tz, lead, hasTime });
+          const { at, hasTime } = eventAt(item, tz);
+          // O cronograma (js/schedule.js) decide se algum passo vence agora:
+          // a antecedência escolhida (mesmo atrasada, se o compromisso foi
+          // criado em cima da hora) ou um dos lembretes progressivos do último dia.
+          const { send } = planReminder({
+            at,
+            hasTime,
+            lead,
+            progressive: sub.progressive !== false,
+            createdAt: Number.isFinite(item.createdAt) ? item.createdAt : 0,
+            now,
+            tz,
+          });
+          if (!send) continue;
+          jobs.push({ sub, board, boardId: boardDoc.id, item, tz, step: send.key, hasTime, at });
         }
       }
     }
@@ -120,13 +128,16 @@ export default async function handler(req, res) {
 
   const deadSubs = new Set();
   for (const job of jobs) {
-    const { sub, board, boardId, item, tz, lead, hasTime } = job;
+    const { sub, board, boardId, item, tz, step, hasTime, at } = job;
     if (deadSubs.has(sub.id)) continue;
     const tag = `qb:${boardId}:${item.id}:${item.date}:${item.time || ''}`;
-    const logId = createHash('sha256').update(`${sub.id}|${tag}|${lead}`).digest('hex').slice(0, 40);
+    // Um registro por aparelho + compromisso + passo: cada passo sai uma vez só.
+    // (A chave do passo da antecedência é o próprio número de minutos, igual
+    // ao formato anterior, então avisos já enviados continuam valendo.)
+    const logId = createHash('sha256').update(`${sub.id}|${tag}|${step}`).digest('hex').slice(0, 40);
     try {
       await db.collection('pushLog').doc(logId).create({
-        sub: sub.id, tag, sentAt: now, expireAt: Timestamp.fromMillis(now + 3 * DAY),
+        sub: sub.id, tag, step, sentAt: now, expireAt: Timestamp.fromMillis(now + 3 * DAY),
       });
     } catch (err) {
       if (err.code === 6) { stats.skipped += 1; continue; } // já enviado
@@ -135,8 +146,16 @@ export default async function handler(req, res) {
 
     const payload = JSON.stringify({
       title: `${board.icon || '📅'} ${item.text}`,
-      body: `${describeWhen(item, now, tz, hasTime)} · ${board.name || 'Agenda'}`,
+      // Com horário e menos de um dia pela frente, diz quanto falta.
+      body: [
+        hasTime && at - now < DAY ? describeCountdown(at - now) : '',
+        describeWhen(item, now, tz, hasTime),
+        board.name || 'Agenda',
+      ].filter(Boolean).join(' · '),
+      // Mesma tag em todos os passos: o aviso novo substitui o anterior no
+      // celular (renotify faz tocar de novo), em vez de empilhar.
       tag,
+      renotify: true,
       url: '/',
       boardId,
     });

@@ -113,6 +113,38 @@ Ao abrir, enquanto os avisos estiverem desligados, o app pergunta se a pessoa qu
 (na hora, 5, 15 ou 30 minutos, 1 ou 2 horas, ou 1 dia antes). Compromissos sem horário são
 avisados às 8h do dia.
 
+### Lembretes progressivos e destaque na tela
+
+Por padrão, compromissos com horário ganham **lembretes cada vez mais próximos nas últimas
+24 horas**, além do aviso na antecedência escolhida:
+
+| Faltando | 24 h | 19 h | 14 h | 9 h | 6 h | 3 h | 2 h | 1 h | 30 min | 10 min | na hora |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+
+Para não virar uma enxurrada:
+
+- todos os lembretes de um compromisso usam a mesma notificação: o novo **substitui** o anterior
+  (e toca de novo), em vez de empilhar;
+- passos de 2 h ou mais que cairiam **entre 22h e 7h são pulados**;
+- passos anteriores à criação do compromisso não contam (criar algo para daqui a 4 h não avisa
+  na hora; o próximo aviso é o de 3 h);
+- se o agendador ficar parado, só sai o passo mais recente, nunca vários de uma vez;
+- passos a menos de 10 min da antecedência escolhida são descartados;
+- cada passo sai **uma vez por aparelho** (registro em `pushLog` no servidor e no
+  `localStorage` com o app aberto).
+
+> Quem já tinha colado o `firestore.rules`: cole de novo para o servidor respeitar o botão de
+> desligar os progressivos (sem isso eles continuam ligados, e o resto funciona normal).
+
+Compromissos de **dia inteiro** ganham lembretes na véspera às 20h, no dia às 8h e às 13h.
+
+Dá para desligar em **⚙️ → Lembrar mais vezes no último dia**. O cronograma fica em
+`js/schedule.js`, usado tanto pelo app quanto pelo servidor.
+
+No topo da tela, **⏰ Nas próximas 24 horas** mostra os compromissos de todas as agendas que
+começam em menos de um dia (e os de dia inteiro de hoje e amanhã), com quanto falta. Tocar num
+deles abre a agenda naquele dia. Esse destaque aparece mesmo com os avisos desligados.
+
 Os avisos funcionam em duas camadas:
 
 | | **Com o app aberto** | **Com o app fechado** |
@@ -193,6 +225,8 @@ quadro-branco/
 │   ├── local-store.js      # Dados no localStorage (modo local)
 │   ├── cloud-store.js      # Dados no Firestore (modo conta)
 │   ├── reminders.js        # Lembretes da agenda (avisos e inscrição de push)
+│   ├── schedule.js         # Cronograma dos lembretes (app e servidor usam o mesmo)
+│   ├── upcoming.js         # Destaque "Nas próximas 24 horas"
 │   └── firebase.js         # Carregamento sob demanda do SDK e login
 └── icons/                  # Ícones do aplicativo
     ├── favicon.png

@@ -1,7 +1,7 @@
 /* Service Worker do Quadro Branco — app shell offline. */
 
 // Mude a versão a cada publicação para o navegador trocar o cache antigo.
-const CACHE = 'quadro-branco-v6';
+const CACHE = 'quadro-branco-v8';
 const SDK_PREFIX = 'https://www.gstatic.com/firebasejs/';
 
 const APP_SHELL = [
@@ -16,6 +16,8 @@ const APP_SHELL = [
   './js/local-store.js',
   './js/cloud-store.js',
   './js/reminders.js',
+  './js/schedule.js',
+  './js/upcoming.js',
   './js/settings.js',
   './icons/favicon.png',
   './icons/icon-192.png',
@@ -104,6 +106,9 @@ self.addEventListener('push', (event) => {
       body: data.body || 'Você tem um compromisso.',
       // Mesma tag do lembrete local: se os dois chegarem, aparece um só.
       tag: data.tag || 'qb:push',
+      // Lembretes progressivos chegam com a mesma tag: substituem o aviso
+      // anterior e voltam a tocar.
+      renotify: Boolean(data.renotify && data.tag),
       icon: 'icons/icon-192.png',
       badge: 'icons/favicon.png',
       data: { url: data.url || './', boardId: data.boardId || '' },

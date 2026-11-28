@@ -1,4 +1,5 @@
 import { $, toast, isValidISODate } from './util.js';
+import { DAY, describeCountdown, planReminder } from './schedule.js';
 
 /**
  * Lembretes dos compromissos da agenda.
@@ -16,13 +17,19 @@ import { $, toast, isValidISODate } from './util.js';
  *
  * As duas camadas usam a mesma "tag" na notificação, então se as duas
  * dispararem para o mesmo compromisso o celular mostra um aviso só.
+ *
+ * Quando avisar vem de js/schedule.js (o mesmo código usado no servidor):
+ * a antecedência escolhida e, por padrão, lembretes progressivos no último
+ * dia (24 h, 19 h, 14 h, 9 h, 6 h, 3 h, 2 h, 1 h, 30 min, 10 min, na hora).
+ *
+ * Este módulo também acompanha as agendas mesmo com os avisos desligados,
+ * para o destaque "Nas próximas 24 horas" da tela (js/upcoming.js).
  */
 
 const SETTINGS_KEY = 'quadro-branco:reminders';
 const FIRED_KEY = 'quadro-branco:reminders:fired';
 const ALL_DAY_TIME = '08:00';
-const HORIZON_MS = 36 * 60 * 60 * 1000;
-const LATE_GRACE_MS = 10 * 60 * 1000;
+const MAX_TIMER_MS = 15 * 60 * 1000;
 
 export const LEAD_OPTIONS = [
   { value: 0, label: 'Na hora do compromisso' },
@@ -45,6 +52,7 @@ const state = {
   unsubItems: new Map(), // boardId -> unsubscribe
   timers: [],
   replanTimer: null,
+  listeners: new Set(), // quem quer saber das agendas (destaque na tela)
   pushKey: undefined, // undefined = ainda não consultado, null = servidor sem push
 };
 
@@ -57,10 +65,12 @@ function loadSettings() {
       return {
         enabled: Boolean(raw.enabled),
         lead: LEAD_OPTIONS.some((o) => o.value === raw.lead) ? raw.lead : 15,
+        // Progressivos vêm ligados por padrão (inclusive para quem já usava).
+        progressive: raw.progressive !== false,
       };
     }
   } catch { /* segue com o padrão */ }
-  return { enabled: false, lead: 15 };
+  return { enabled: false, lead: 15, progressive: true };
 }
 
 function saveSettings(settings) {
@@ -81,23 +91,11 @@ function permission() {
 
 /* ------------------------------------------------------- Horário do aviso */
 
-/** Instante (ms) do compromisso no fuso deste dispositivo. */
-function eventInstant(item) {
+/** Instante (ms) do compromisso no fuso deste dispositivo (dia inteiro = 08:00). */
+export function eventInstant(item) {
   const [y, m, d] = item.date.split('-').map(Number);
   const [hh, mm] = (/^\d{2}:\d{2}$/.test(item.time) ? item.time : ALL_DAY_TIME).split(':').map(Number);
   return new Date(y, m - 1, d, hh, mm, 0, 0).getTime();
-}
-
-/**
- * Compromissos com horário avisam `lead` minutos antes. Os de dia inteiro
- * avisam às 08:00 do próprio dia (ou do dia anterior, se a antecedência for
- * de um dia).
- */
-export function reminderInstant(item, lead) {
-  const at = eventInstant(item);
-  const hasTime = /^\d{2}:\d{2}$/.test(item.time);
-  if (hasTime) return at - lead * 60 * 1000;
-  return lead >= 1440 ? at - 1440 * 60 * 1000 : at;
 }
 
 export function reminderTag(boardId, item) {
@@ -131,9 +129,17 @@ function loadFired() {
   }
 }
 
-function markFired(tag) {
+/** Chave do registro local: um por compromisso + passo do cronograma. */
+const firedKey = (tag, step) => `${tag}|${step}`;
+
+function wasFired(fired, tag, step) {
+  // Registros antigos guardavam só a tag (era um aviso por compromisso).
+  return Boolean(fired[firedKey(tag, step)] || (step === String(settings.lead) && fired[tag]));
+}
+
+function markFired(tag, step) {
   const fired = loadFired();
-  fired[tag] = Date.now();
+  fired[firedKey(tag, step)] = Date.now();
   // Mantém só os últimos dias para o registro não crescer para sempre.
   const limit = Date.now() - 3 * 24 * 60 * 60 * 1000;
   for (const [key, at] of Object.entries(fired)) if (at < limit) delete fired[key];
@@ -142,14 +148,22 @@ function markFired(tag) {
   } catch { /* ignora */ }
 }
 
-async function showReminder(board, item) {
+async function showReminder(board, item, step) {
   const tag = reminderTag(board.id, item);
-  if (loadFired()[tag]) return;
-  markFired(tag);
+  if (wasFired(loadFired(), tag, step)) return;
+  markFired(tag, step);
   const title = `${board.icon || '📅'} ${item.text}`;
   const options = {
-    body: `${describeWhen(item)} · ${board.name}`,
+    // Com horário e menos de um dia pela frente, diz quanto falta.
+    body: [
+      /^\d{2}:\d{2}$/.test(item.time) && eventInstant(item) - Date.now() < DAY
+        ? describeCountdown(eventInstant(item) - Date.now()) : '',
+      describeWhen(item),
+      board.name,
+    ].filter(Boolean).join(' · '),
+    // Mesma tag em todos os passos: o aviso novo substitui o anterior.
     tag,
+    renotify: true,
     icon: 'icons/icon-192.png',
     badge: 'icons/favicon.png',
     data: { url: './', boardId: board.id },
@@ -175,26 +189,30 @@ function plan() {
 
   const now = Date.now();
   const fired = loadFired();
+  let next = now + MAX_TIMER_MS;
   for (const board of state.boards) {
     if (board.type !== 'agenda') continue;
     for (const item of state.items.get(board.id) || []) {
       if (item.done || !item.text || !isValidISODate(item.date)) continue;
-      const at = reminderInstant(item, settings.lead);
-      if (at > now + HORIZON_MS) continue;
-      if (fired[reminderTag(board.id, item)]) continue;
-      if (at <= now) {
-        // A hora do aviso já passou, mas o compromisso ainda não começou (ou
-        // acabou de começar): avisa agora. Acontece quando o compromisso é
-        // criado com menos antecedência do que a escolhida, ou quando o app
-        // acabou de abrir.
-        if (eventInstant(item) >= now - LATE_GRACE_MS) showReminder(board, item);
-        continue;
+      const result = planReminder({
+        at: eventInstant(item),
+        hasTime: /^\d{2}:\d{2}$/.test(item.time),
+        lead: settings.lead,
+        progressive: settings.progressive,
+        createdAt: item.createdAt || 0,
+        now,
+      });
+      // Inclui avisar na hora em que o app abre, se um passo acabou de vencer,
+      // e o compromisso criado em cima da hora (antecedência já passou).
+      if (result.send && !wasFired(fired, reminderTag(board.id, item), result.send.key)) {
+        showReminder(board, item, result.send.key);
       }
-      state.timers.push(setTimeout(() => showReminder(board, item), at - now));
+      if (result.next !== null && result.next < next) next = result.next;
     }
   }
-  // Timers longos atrasam quando o aparelho dorme: replaneja de tempos em tempos.
-  state.replanTimer = setTimeout(plan, 15 * 60 * 1000);
+  // Um timer só, até o próximo passo de qualquer compromisso. Fica limitado a
+  // 15 min porque timers longos atrasam quando o aparelho dorme.
+  state.replanTimer = setTimeout(plan, Math.max(1000, next - now + 500));
 }
 
 /* --------------------------------------------- Acompanhando as agendas */
@@ -213,8 +231,20 @@ function watchItems() {
     state.unsubItems.set(id, state.store.onItems(id, (items) => {
       state.items.set(id, items);
       plan();
+      emitAgendas();
     }, (err) => console.warn('Lembretes: agenda indisponível.', err)));
   }
+}
+
+function emitAgendas() {
+  const boards = state.boards.filter((b) => b.type === 'agenda');
+  for (const cb of state.listeners) cb(boards, state.items);
+}
+
+/** Avisa sempre que as agendas ou os compromissos mudam. */
+export function onAgendas(cb) {
+  state.listeners.add(cb);
+  return () => state.listeners.delete(cb);
 }
 
 function stopWatching() {
@@ -225,15 +255,19 @@ function stopWatching() {
   state.items.clear();
   state.boards = [];
   clearTimers();
+  clearTimeout(state.replanTimer);
+  emitAgendas();
 }
 
 function startWatching() {
   stopWatching();
-  if (!state.store || !settings.enabled || permission() !== 'granted') return;
+  // Acompanha mesmo com os avisos desligados: o destaque da tela usa os dados.
+  if (!state.store) return;
   state.unsubBoards = state.store.onBoards((boards) => {
     state.boards = boards;
     watchItems();
     plan();
+    emitAgendas();
   }, (err) => console.warn('Lembretes: quadros indisponíveis.', err));
 }
 
@@ -280,7 +314,7 @@ async function syncPush() {
   const json = sub.toJSON();
   const { doc, setDoc } = state.db.dbMod;
   const id = await subscriptionId(json.endpoint);
-  await setDoc(doc(state.db.db, 'pushSubs', id), {
+  const data = {
     email: state.user.email,
     uid: state.user.uid,
     endpoint: json.endpoint,
@@ -288,8 +322,18 @@ async function syncPush() {
     auth: json.keys?.auth || '',
     tz: Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Sao_Paulo',
     lead: settings.lead,
+    progressive: settings.progressive,
     updatedAt: Date.now(),
-  });
+  };
+  try {
+    await setDoc(doc(state.db.db, 'pushSubs', id), data);
+  } catch (err) {
+    // Regras do Firestore antigas (sem o campo "progressive"): grava sem ele.
+    // O servidor considera ligado quando o campo falta.
+    if (err?.code !== 'permission-denied') throw err;
+    const { progressive, ...rest } = data;
+    await setDoc(doc(state.db.db, 'pushSubs', id), rest);
+  }
   return true;
 }
 
@@ -321,6 +365,9 @@ function renderDialog() {
   toggle.disabled = perm === 'unsupported' || perm === 'denied';
   lead.value = String(settings.lead);
   lead.disabled = !toggle.checked;
+  const progressive = $('reminders-progressive');
+  progressive.checked = settings.progressive;
+  progressive.disabled = !toggle.checked;
   $('reminders-test').hidden = !toggle.checked;
 
   if (perm === 'unsupported') {
@@ -354,15 +401,15 @@ async function setEnabled(enabled) {
   }
   settings = { ...settings, enabled };
   saveSettings(settings);
+  // As agendas já são acompanhadas (destaque na tela); só replaneja os avisos.
+  plan();
   if (enabled) {
-    startWatching();
     try {
       await syncPush();
     } catch (err) {
       console.warn('Push não ativado.', err);
     }
   } else {
-    stopWatching();
     await removePush();
   }
   renderDialog();
@@ -431,6 +478,13 @@ export function setupReminders() {
   }
   lead.addEventListener('change', () => {
     settings = { ...settings, lead: Number(lead.value) };
+    saveSettings(settings);
+    plan();
+    syncPush().catch((err) => console.warn('Preferência não sincronizada.', err));
+  });
+
+  $('reminders-progressive').addEventListener('change', (event) => {
+    settings = { ...settings, progressive: event.target.checked };
     saveSettings(settings);
     plan();
     syncPush().catch((err) => console.warn('Preferência não sincronizada.', err));
