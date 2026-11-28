@@ -16,7 +16,7 @@ import { Timestamp } from 'firebase-admin/firestore';
 import { firestore, isoInZone, validTimeZone, zonedToUtc } from './_lib.js';
 
 const DAY = 24 * 60 * 60 * 1000;
-const WINDOW_MS = 30 * 60 * 1000; // tolera atrasos do agendador
+const WINDOW_MS = 15 * 60 * 1000; // tolera atrasos do agendador
 const ALL_DAY_TIME = '08:00';
 const DEFAULT_TZ = 'America/Sao_Paulo';
 const TIME_RE = /^\d{2}:\d{2}$/;
@@ -107,8 +107,11 @@ export default async function handler(req, res) {
         for (const sub of subs) {
           const tz = validTimeZone(sub.tz) ? sub.tz : DEFAULT_TZ;
           const lead = Number.isFinite(sub.lead) ? sub.lead : 15;
-          const { due, hasTime } = reminderAt(item, lead, tz);
-          if (due > now || now - due > WINDOW_MS) continue;
+          const { at, due, hasTime } = reminderAt(item, lead, tz);
+          // Avisa quando a hora do aviso chegou e o compromisso ainda não
+          // passou. Inclui o caso de um compromisso criado com menos
+          // antecedência do que a escolhida (ex.: daqui a 5 min, aviso de 15).
+          if (due > now || at < now - WINDOW_MS) continue;
           jobs.push({ sub, board, boardId: boardDoc.id, item, tz, lead, hasTime });
         }
       }

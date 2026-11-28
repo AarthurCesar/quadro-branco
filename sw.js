@@ -1,7 +1,7 @@
 /* Service Worker do Quadro Branco — app shell offline. */
 
 // Mude a versão a cada publicação para o navegador trocar o cache antigo.
-const CACHE = 'quadro-branco-v4';
+const CACHE = 'quadro-branco-v5';
 const SDK_PREFIX = 'https://www.gstatic.com/firebasejs/';
 
 const APP_SHELL = [

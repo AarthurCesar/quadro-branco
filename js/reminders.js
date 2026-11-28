@@ -183,8 +183,11 @@ function plan() {
       if (at > now + HORIZON_MS) continue;
       if (fired[reminderTag(board.id, item)]) continue;
       if (at <= now) {
-        // Perdeu o horário por pouco (app acabou de abrir): avisa agora.
-        if (now - at <= LATE_GRACE_MS && eventInstant(item) >= now - LATE_GRACE_MS) showReminder(board, item);
+        // A hora do aviso já passou, mas o compromisso ainda não começou (ou
+        // acabou de começar): avisa agora. Acontece quando o compromisso é
+        // criado com menos antecedência do que a escolhida, ou quando o app
+        // acabou de abrir.
+        if (eventInstant(item) >= now - LATE_GRACE_MS) showReminder(board, item);
         continue;
       }
       state.timers.push(setTimeout(() => showReminder(board, item), at - now));
