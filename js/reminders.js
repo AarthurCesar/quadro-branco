@@ -54,6 +54,8 @@ const state = {
   replanTimer: null,
   listeners: new Set(), // quem quer saber das agendas (destaque na tela)
   pushKey: undefined, // undefined = ainda não consultado, null = servidor sem push
+  pushError: null, // por que este aparelho não conseguiu se registrar (se for o caso)
+  testResult: '', // resultado do último "Testar com o app fechado"
 };
 
 /* ------------------------------------------------------------ Preferências */
@@ -302,6 +304,19 @@ function pushAvailable() {
 
 /** Garante a inscrição de push deste aparelho e grava as preferências na conta. */
 async function syncPush() {
+  try {
+    const ok = await registerPush();
+    state.pushError = null;
+    return ok;
+  } catch (err) {
+    // Guarda o motivo para mostrar em ⚙️ em vez de dizer "Ligado" sem estar.
+    state.pushError = err?.code || err?.name || err?.message || 'erro desconhecido';
+    if (document.getElementById('dlg-settings')?.open) renderDialog();
+    throw err;
+  }
+}
+
+async function registerPush() {
   if (!pushAvailable() || !settings.enabled || permission() !== 'granted') return false;
   const key = await fetchPushKey();
   if (!key) return false;
@@ -369,6 +384,10 @@ function renderDialog() {
   progressive.checked = settings.progressive;
   progressive.disabled = !toggle.checked;
   $('reminders-test').hidden = !toggle.checked;
+  $('reminders-test-push').hidden = !toggle.checked || state.mode !== 'cloud' || !state.pushKey;
+  const result = $('reminders-test-result');
+  result.textContent = state.testResult;
+  result.hidden = !state.testResult || $('reminders-test-push').hidden;
 
   if (perm === 'unsupported') {
     status.textContent = 'Este navegador não permite notificações. No iPhone, instale o app na tela de início (Compartilhar → Adicionar à Tela de Início) e abra por lá.';
@@ -378,6 +397,8 @@ function renderDialog() {
     status.textContent = 'Ligue para ser avisado antes de cada compromisso das suas agendas.';
   } else if (state.mode !== 'cloud') {
     status.textContent = 'Ligado. Como você está no modo local, o aviso só aparece com o app aberto. Entre com o Google para receber avisos mesmo com o app fechado.';
+  } else if (state.pushKey && state.pushError) {
+    status.textContent = `Ligado, mas este aparelho não conseguiu se registrar para receber com o app fechado (${state.pushError}). Por enquanto o aviso só aparece com o app aberto. Toque em "Testar com o app fechado" para tentar de novo.`;
   } else if (state.pushKey) {
     status.textContent = 'Ligado. Você será avisado neste aparelho mesmo com o app fechado.';
   } else if (state.pushKey === null) {
@@ -506,9 +527,54 @@ export function setupReminders() {
     }
   });
 
+  $('reminders-test-push').addEventListener('click', testServerPush);
+
   bindAsk();
   renderDialog();
   scheduleAsk();
+}
+
+/* ------------------------------------------ Teste pelo servidor (app fechado) */
+
+const TEST_MESSAGES = {
+  sent: (data) => (data.agendas > 0
+    ? `✅ O servidor enviou o aviso de teste. Se ele não apareceu com o app fechado, quem segurou foi o celular: libere a bateria do navegador (sem restrições) e as notificações dele para este site. Agendas que avisam este aparelho: ${data.agendas}.`
+    : `⚠️ O servidor enviou o aviso de teste, mas nenhuma agenda está compartilhada com ${data.email}. Sem isso, não há compromisso para avisar com o app fechado: o dono da agenda precisa convidar este e-mail.`),
+  'not-registered': () => '❌ Este aparelho não ficou registrado na conta, por isso o servidor não sabe para onde mandar. Desligue e ligue "Avisar meus compromissos" com internet e teste de novo.',
+  expired: () => '🔄 O registro deste aparelho tinha expirado. Já criei um novo: teste de novo.',
+  'not-configured': () => '❌ O envio pelo servidor não está configurado (chaves VAPID na Vercel).',
+  error: (data) => `❌ O serviço de notificações recusou o envio (código ${data.code ?? '?'}).`,
+};
+
+async function testServerPush() {
+  const button = $('reminders-test-push');
+  button.disabled = true;
+  state.testResult = '⏳ Testando…';
+  renderDialog();
+  try {
+    if (!(await syncPush())) throw new Error('sem inscrição');
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    toast('Feche o app agora: o aviso de teste chega em uns 10 segundos.');
+    const res = await fetch('api/test-push', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ endpoint: sub.endpoint }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (data.status === 'expired') {
+      // O servidor apagou o registro morto: cria outro neste aparelho.
+      await sub.unsubscribe().catch(() => {});
+      await syncPush().catch(() => {});
+    }
+    const message = TEST_MESSAGES[data.status];
+    state.testResult = message ? message(data) : `❌ Resposta inesperada do servidor (${res.status}).`;
+  } catch (err) {
+    state.testResult = `❌ Não consegui registrar este aparelho para avisos com o app fechado (${state.pushError || err?.message || err}).`;
+  } finally {
+    button.disabled = false;
+    renderDialog();
+  }
 }
 
 /**
