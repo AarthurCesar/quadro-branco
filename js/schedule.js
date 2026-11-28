@@ -12,6 +12,8 @@
  *   2 h · 1 h                  (de hora em hora)
  *   30 min · 10 min · na hora
  *
+ * Os de dia inteiro: véspera às 20h, no dia às 8h e às 13h.
+ *
  * Para não virar uma enxurrada de avisos:
  * - Só sai um aviso por vez: se vários passos venceram juntos (ex.: o
  *   agendador ficou parado), vale só o mais recente.
@@ -81,33 +83,53 @@ export function stepsFor(lead, progressive) {
  *   `next`: quando haverá o próximo passo (para o app agendar o timer).
  */
 export function planReminder({ at, hasTime, lead, progressive, createdAt = 0, now, tz }) {
-  if (!hasTime) {
-    // Dia inteiro: um aviso só, às 8h do dia (ou do dia anterior com "1 dia antes").
-    const due = lead >= 1440 ? at - DAY : at;
-    const send = due <= now && now <= at + STEP_WINDOW_MS ? { key: String(lead), minutes: lead } : null;
-    return { send, next: due > now ? due : null };
-  }
+  const steps = (hasTime ? timedSteps(lead, progressive, tz, at) : allDaySteps(lead, progressive, at))
+    .filter((step) => step.lead || step.due >= createdAt);
 
-  const steps = stepsFor(lead, progressive)
-    .map((step) => ({ ...step, due: at - step.minutes * MINUTE }))
-    .filter((step) => step.lead || (step.due >= createdAt && !(step.minutes >= QUIET_MIN_STEP && isQuiet(step.due, tz))));
-
-  // O passo "atual" é o mais próximo do compromisso cuja hora já chegou.
+  // O passo "atual" é o mais recente cuja hora já chegou.
   let current = null;
   let next = null;
   for (const step of steps) {
-    if (step.due <= now) current = step;
-    else if (next === null || step.due < next) next = step.due;
+    if (step.due <= now) {
+      if (!current || step.due >= current.due) current = step;
+    } else if (next === null || step.due < next) {
+      next = step.due;
+    }
   }
 
   let send = null;
-  if (current && now <= at + STEP_WINDOW_MS) {
-    // A antecedência escolhida avisa mesmo atrasada (ex.: compromisso criado
-    // em cima da hora); os passos progressivos só valem perto da hora deles.
-    const inTime = current.lead || now < current.due + STEP_WINDOW_MS;
-    if (inTime) send = { key: String(current.minutes), minutes: current.minutes };
+  if (current) {
+    // A antecedência escolhida avisa mesmo atrasada, até o compromisso começar
+    // (ex.: criado em cima da hora); os progressivos só valem perto da hora deles.
+    const inTime = current.lead ? now <= at + STEP_WINDOW_MS : now < current.due + STEP_WINDOW_MS;
+    if (inTime) send = { key: current.key, minutes: current.minutes };
   }
   return { send, next };
+}
+
+function timedSteps(lead, progressive, tz, at) {
+  return stepsFor(lead, progressive)
+    .map((step) => ({ ...step, key: String(step.minutes), due: at - step.minutes * MINUTE }))
+    .filter((step) => step.lead || !(step.minutes >= QUIET_MIN_STEP && isQuiet(step.due, tz)));
+}
+
+/**
+ * Dia inteiro (`at` = 08:00 do dia): o aviso da antecedência (às 8h do dia,
+ * ou às 8h da véspera com "1 dia antes") e, com os progressivos, véspera às
+ * 20h, no dia às 8h e às 13h.
+ */
+export const ALL_DAY_STEPS = [720, 0, -300]; // minutos antes das 8h do dia
+
+function allDaySteps(lead, progressive, at) {
+  const leadMinutes = lead >= 1440 ? 1440 : 0;
+  // A chave do aviso da antecedência é o número escolhido, como antes.
+  const steps = [{ minutes: leadMinutes, lead: true, key: String(lead) }];
+  if (progressive) {
+    for (const minutes of ALL_DAY_STEPS) {
+      if (minutes !== leadMinutes) steps.push({ minutes, lead: false, key: `d${minutes}` });
+    }
+  }
+  return steps.map((step) => ({ ...step, due: at - step.minutes * MINUTE }));
 }
 
 /** "Começa em 2 min", "Começa em 1 h 20 min", "Começa agora" ou "Começou há 5 min". */

@@ -136,6 +136,8 @@ Para não virar uma enxurrada:
 > Quem já tinha colado o `firestore.rules`: cole de novo para o servidor respeitar o botão de
 > desligar os progressivos (sem isso eles continuam ligados, e o resto funciona normal).
 
+Compromissos de **dia inteiro** ganham lembretes na véspera às 20h, no dia às 8h e às 13h.
+
 Dá para desligar em **⚙️ → Lembrar mais vezes no último dia**. O cronograma fica em
 `js/schedule.js`, usado tanto pelo app quanto pelo servidor.
 
