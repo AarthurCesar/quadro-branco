@@ -9,6 +9,7 @@ import { isConfigured, loadFirebase, signIn, signOutUser, watchUser } from './fi
 import { setupReminders, useRemindersStore, beforeSignOut } from './reminders.js';
 import { setupSettings, isDarkTheme, onThemeChange } from './settings.js';
 import { setupUpcoming, renderUpcoming } from './upcoming.js';
+import { setupGcal, useGcal } from './gcal.js';
 
 const EMOJIS = [
   '📝', '📅', '🛒', '🏠', '💼', '✈️', '🎁', '📚', '💪', '🍽️', '🎬', '💡',
@@ -1407,6 +1408,7 @@ async function handleUser(user) {
   if (!user) {
     useStore(app.localStore, 'local');
     useRemindersStore(app.localStore, 'local');
+    useGcal(null);
     return;
   }
 
@@ -1414,6 +1416,7 @@ async function handleUser(user) {
     const fb = await loadFirebase();
     useStore(createCloudStore(fb, user), 'cloud');
     useRemindersStore(app.store, 'cloud', user, fb);
+    useGcal(fb);
     maybeOfferImport(user);
   } catch (err) {
     console.error(err);
@@ -1614,6 +1617,7 @@ function start() {
   setupReminders();
   setupUpcoming({ onOpen: openAgendaDay, colorOf: (board) => hexOf(colorOf(board)) });
   setupSettings();
+  setupGcal();
 
   app.localStore = createLocalStore();
   const lastUser = isConfigured() ? readLastUser() : null;
