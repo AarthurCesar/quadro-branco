@@ -7,6 +7,7 @@ import { createLocalStore } from './local-store.js';
 import { createCloudStore } from './cloud-store.js';
 import { isConfigured, loadFirebase, signIn, signOutUser, watchUser } from './firebase.js';
 import { setupReminders, useRemindersStore, beforeSignOut } from './reminders.js';
+import { setupSettings, isDarkTheme, onThemeChange } from './settings.js';
 
 const EMOJIS = [
   '📝', '📅', '🛒', '🏠', '💼', '✈️', '🎁', '📚', '💪', '🍽️', '🎬', '💡',
@@ -27,7 +28,6 @@ const PALETTE = [
 
 const ROLE_LABEL = { owner: 'Dono', editor: 'Pode editar', viewer: 'Só ver' };
 
-const darkQuery = matchMedia('(prefers-color-scheme: dark)');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
 const app = {
@@ -86,7 +86,7 @@ function colorOf(board) {
   return PALETTE[hash % PALETTE.length];
 }
 
-const hexOf = (color) => (darkQuery.matches ? color.dark : color.light);
+const hexOf = (color) => (isDarkTheme() ? color.dark : color.light);
 
 function applyTheme() {
   const board = activeBoard();
@@ -1559,7 +1559,7 @@ function bindUi() {
 
   window.addEventListener('online', renderStatus);
   window.addEventListener('offline', renderStatus);
-  darkQuery.addEventListener('change', () => {
+  onThemeChange(() => {
     applyTheme();
     renderBoards();
   });
@@ -1570,6 +1570,7 @@ function start() {
   setupInstall();
   registerServiceWorker();
   setupReminders();
+  setupSettings();
 
   app.localStore = createLocalStore();
   useStore(app.localStore, 'local');

@@ -338,8 +338,6 @@ function renderDialog() {
   } else {
     status.textContent = 'Ligado.';
   }
-
-  $('btn-reminders').classList.toggle('is-on', toggle.checked);
 }
 
 async function setEnabled(enabled) {
@@ -370,17 +368,59 @@ async function setEnabled(enabled) {
   renderDialog();
 }
 
-export function setupReminders() {
-  $('btn-reminders').hidden = false;
-  $('btn-reminders').addEventListener('click', async () => {
-    renderDialog();
-    $('dlg-reminders').showModal();
-    if (settings.enabled && state.mode === 'cloud' && state.pushKey === undefined) {
-      await fetchPushKey();
-      renderDialog();
-    }
-  });
+/** Atualiza a parte de avisos da tela de Configurações. */
+export function renderRemindersPanel() {
+  renderDialog();
+  if (settings.enabled && state.mode === 'cloud' && state.pushKey === undefined) {
+    fetchPushKey().then(renderDialog);
+  }
+}
 
+/* -------------------------------------------- Convite para ligar os avisos */
+
+const ASK_DISMISSED_KEY = 'quadro-branco:reminders:ask-dismissed';
+
+function shouldAsk() {
+  const perm = permission();
+  if (perm === 'unsupported' || perm === 'denied') return false;
+  if (settings.enabled && perm === 'granted') return false;
+  try {
+    // "Agora não" vale até o app ser aberto de novo.
+    if (sessionStorage.getItem(ASK_DISMISSED_KEY)) return false;
+  } catch { /* segue perguntando */ }
+  return true;
+}
+
+/**
+ * Enquanto os avisos estiverem desligados, o app pergunta ao abrir se a
+ * pessoa quer ativá-los — um toque e pronto. Ligados, não pergunta mais.
+ */
+function scheduleAsk(attempt = 0) {
+  setTimeout(() => {
+    if (!shouldAsk()) return;
+    // Não atropela outro diálogo (ex.: importar listas, login).
+    if (document.querySelector('dialog[open]')) {
+      if (attempt < 10) scheduleAsk(attempt + 1);
+      return;
+    }
+    $('dlg-ask-reminders').showModal();
+  }, attempt === 0 ? 1500 : 4000);
+}
+
+function bindAsk() {
+  const dialog = $('dlg-ask-reminders');
+  $('ask-reminders-later').addEventListener('click', () => {
+    try { sessionStorage.setItem(ASK_DISMISSED_KEY, '1'); } catch { /* ignora */ }
+    dialog.close();
+  });
+  $('ask-reminders-ok').addEventListener('click', async () => {
+    dialog.close();
+    await setEnabled(true);
+    if (settings.enabled) toast('Avisos ativados! Para mudar a antecedência, toque em ⚙️.');
+  });
+}
+
+export function setupReminders() {
   const lead = $('reminders-lead');
   lead.textContent = '';
   for (const option of LEAD_OPTIONS) {
@@ -412,7 +452,9 @@ export function setupReminders() {
     }
   });
 
+  bindAsk();
   renderDialog();
+  scheduleAsk();
 }
 
 /**
@@ -426,7 +468,7 @@ export function useRemindersStore(store, mode, user = null, cloud = null) {
   state.db = cloud;
   startWatching();
   syncPush().catch((err) => console.warn('Push não ativado.', err));
-  if (document.getElementById('dlg-reminders')) renderDialog();
+  if (document.getElementById('dlg-settings')) renderDialog();
 }
 
 /** Chamado antes de sair da conta: este aparelho para de receber os avisos dela. */
