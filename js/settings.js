@@ -1,5 +1,6 @@
 import { $ } from './util.js';
 import { renderRemindersPanel } from './reminders.js';
+import { renderGcalPanel } from './gcal.js';
 
 /**
  * Tela de Configurações (⚙️): avisos da agenda e tema claro/escuro.
@@ -57,6 +58,7 @@ export function setupSettings() {
   $('btn-settings').addEventListener('click', () => {
     renderTheme();
     renderRemindersPanel();
+    renderGcalPanel();
     $('dlg-settings').showModal();
   });
 

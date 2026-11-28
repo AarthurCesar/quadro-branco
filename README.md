@@ -145,6 +145,40 @@ No topo da tela, **⏰ Nas próximas 24 horas** mostra os compromissos de todas 
 começam em menos de um dia (e os de dia inteiro de hoje e amanhã), com quanto falta. Tocar num
 deles abre a agenda naquele dia. Esse destaque aparece mesmo com os avisos desligados.
 
+### 📆 Pela Google Agenda (recomendado em Xiaomi)
+
+Alguns celulares (Xiaomi/Redmi/Poco, entre outros) congelam o navegador e só entregam os avisos
+do site quando o app é aberto. Para esses casos, cada pessoa pode conectar a própria **Google
+Agenda** em **⚙️ → Conectar Google Agenda**. O servidor cria na conta dela uma agenda separada,
+"Quadro Branco", e mantém lá uma cópia dos compromissos de todas as agendas de que ela participa
+(até 60 dias à frente), com lembretes **1 dia, 5 h, 1 h, 30 min e 10 min antes** (dia inteiro:
+véspera às 8h e às 20h). Quem avisa é o app da Google Agenda.
+
+- O app só tem acesso às agendas que ele mesmo criou (escopo `calendar.app.created`), nunca à
+  agenda principal.
+- Mudanças feitas no app vão para a Google Agenda em segundos; o cron também confere a cada 10 min.
+- Compromisso concluído ou apagado sai da Google Agenda.
+
+**Configuração (uma vez), no [Google Cloud Console](https://console.cloud.google.com/) do mesmo
+projeto do Firebase:**
+
+1. **APIs e serviços → Biblioteca →** "Google Calendar API" → **Ativar**.
+2. **Google Auth Platform → Acesso a dados → Adicionar ou remover escopos →** marque
+   `.../auth/calendar.app.created` → Salvar.
+3. **Google Auth Platform → Público-alvo → Publicar app** (status "Em produção"). Em "Teste", o
+   acesso expira em 7 dias. Como o app não passa pela verificação do Google, ao conectar aparece
+   "O Google não verificou este app": toque em **Avançado → Acessar Quadro Branco**. É normal
+   para uso pessoal (até 100 pessoas).
+4. **Google Auth Platform → Clientes → Criar cliente →** tipo **Aplicativo da Web**. Em
+   **URIs de redirecionamento autorizados**, adicione
+   `https://quadro-branco-blond.vercel.app/api/gcal-callback`. Copie o **ID do cliente** e a
+   **Chave secreta**.
+5. Na Vercel, crie `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET` com esses valores e faça
+   **Redeploy**.
+
+Depois, cada pessoa abre ⚙️ → **Conectar Google Agenda**. No celular, confira no app da Google
+Agenda (☰ → Configurações → a conta) que a agenda "Quadro Branco" está marcada para sincronizar.
+
 Os avisos funcionam em duas camadas:
 
 | | **Com o app aberto** | **Com o app fechado** |
@@ -227,6 +261,7 @@ quadro-branco/
 │   ├── reminders.js        # Lembretes da agenda (avisos e inscrição de push)
 │   ├── schedule.js         # Cronograma dos lembretes (app e servidor usam o mesmo)
 │   ├── upcoming.js         # Destaque "Nas próximas 24 horas"
+│   ├── gcal.js             # ⚙️ Google Agenda (conectar/desconectar)
 │   └── firebase.js         # Carregamento sob demanda do SDK e login
 └── icons/                  # Ícones do aplicativo
     ├── favicon.png

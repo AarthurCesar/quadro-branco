@@ -17,6 +17,7 @@ import webpush from 'web-push';
 import { Timestamp } from 'firebase-admin/firestore';
 import { firestore, isoInZone, validTimeZone, zonedToUtc } from './_lib.js';
 import { DAY, describeCountdown, planReminder } from '../js/schedule.js';
+import { syncAll } from './_gcal.js';
 
 const ALL_DAY_TIME = '08:00';
 const DEFAULT_TZ = 'America/Sao_Paulo';
@@ -182,6 +183,13 @@ export default async function handler(req, res) {
     const batch = db.batch();
     for (const d of old.docs) batch.delete(d.ref);
     await batch.commit();
+  }
+
+  // Google Agenda: o app pede a sincronização logo depois de cada mudança;
+  // aqui fica a rede de segurança, a cada 10 minutos (ou com ?gcal=1).
+  const forceGcal = new URL(req.url, 'http://x').searchParams.get('gcal') === '1';
+  if (forceGcal || Math.floor(now / 60000) % 10 === 0) {
+    stats.gcal = await syncAll(db).catch((err) => ({ error: err.message }));
   }
 
   res.status(200).json({ ok: true, ...stats });

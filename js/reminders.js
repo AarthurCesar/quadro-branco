@@ -1,5 +1,6 @@
 import { $, toast, isValidISODate } from './util.js';
 import { DAY, describeCountdown, planReminder } from './schedule.js';
+import { requestGcalSync } from './gcal.js';
 
 /**
  * Lembretes dos compromissos da agenda.
@@ -230,7 +231,11 @@ function watchItems() {
   }
   for (const id of agendaIds) {
     if (state.unsubItems.has(id)) continue;
+    let first = true;
     state.unsubItems.set(id, state.store.onItems(id, (items) => {
+      // Mudou algo depois de carregar: leva para a Google Agenda logo.
+      if (!first) requestGcalSync();
+      first = false;
       state.items.set(id, items);
       plan();
       emitAgendas();
