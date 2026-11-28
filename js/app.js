@@ -55,6 +55,26 @@ const app = {
   showDone: readPref('showDone', true),
 };
 
+const LAST_USER_KEY = 'quadro-branco:last-user';
+const SIGNIN_FALLBACK_MS = 12000;
+
+/** Quem estava logado da última vez: o app abre já com a cara da conta. */
+function readLastUser() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(LAST_USER_KEY) || 'null');
+    return raw && typeof raw.email === 'string' && raw.email ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeLastUser(user) {
+  try {
+    if (user) localStorage.setItem(LAST_USER_KEY, JSON.stringify(user));
+    else localStorage.removeItem(LAST_USER_KEY);
+  } catch { /* sem armazenamento: só não lembra */ }
+}
+
 const activeKey = () => `quadro-branco:active:${app.mode}`;
 const importKey = (uid) => `quadro-branco:imported:${uid}`;
 
@@ -237,7 +257,10 @@ function renderStatus() {
   let state = 'local';
   let text = 'Salvo neste aparelho';
 
-  if (app.mode === 'cloud') {
+  if (app.mode === 'connecting') {
+    state = 'cloud';
+    text = 'Entrando na sua conta…';
+  } else if (app.mode === 'cloud') {
     state = navigator.onLine ? 'cloud' : 'offline';
     text = navigator.onLine ? 'Sincronizado' : 'Offline — sincroniza quando voltar';
   } else if (isConfigured()) {
@@ -1377,7 +1400,9 @@ function openAccountDialog() {
 }
 
 async function handleUser(user) {
+  clearTimeout(app.signinFallback);
   app.user = user;
+  writeLastUser(user);
 
   if (!user) {
     useStore(app.localStore, 'local');
@@ -1591,12 +1616,38 @@ function start() {
   setupSettings();
 
   app.localStore = createLocalStore();
-  useStore(app.localStore, 'local');
-  useRemindersStore(app.localStore, 'local');
+  const lastUser = isConfigured() ? readLastUser() : null;
+  if (lastUser) {
+    // Estava logado: em vez de mostrar o modo local (parecia que tinha saído
+    // da conta) enquanto o login carrega, mostra a conta e o "carregando".
+    app.user = lastUser;
+    app.mode = 'connecting';
+    app.loaded = false;
+    renderAccount();
+    renderStatus();
+    renderLayout();
+    // Se o login não responder (sem rede na primeira abertura), segue local.
+    app.signinFallback = setTimeout(() => {
+      if (app.mode !== 'connecting') return;
+      app.user = null;
+      useStore(app.localStore, 'local');
+      useRemindersStore(app.localStore, 'local');
+      toast('Não deu para entrar na conta agora. Mostrando o que está salvo neste aparelho.');
+    }, SIGNIN_FALLBACK_MS);
+  } else {
+    useStore(app.localStore, 'local');
+    useRemindersStore(app.localStore, 'local');
+  }
 
   watchUser(handleUser).catch((err) => {
     // Sem rede na primeira visita o SDK de login não carrega; o modo local segue normal.
     console.warn('Login indisponível agora.', err);
+    if (app.mode === 'connecting') {
+      clearTimeout(app.signinFallback);
+      app.user = null;
+      useStore(app.localStore, 'local');
+      useRemindersStore(app.localStore, 'local');
+    }
   });
 }
 
