@@ -145,7 +145,7 @@ dos dois está falando. É isso que permite ao app funcionar igual com e sem con
 
 ```text
 boards/{boardId}
-  name, icon, ownerEmail, memberEmails[], roles{email: papel},
+  name, icon, color, type, ownerEmail, memberEmails[], roles{email: papel},
   profiles{email: {name, photo, uid}}, createdAt, updatedAt
 
 boards/{boardId}/items/{itemId}
@@ -171,8 +171,18 @@ Quando o navegador permite, o próprio app mostra um botão **Instalar** no topo
 ## ⌨️ Dicas de Uso
 
 * **Enter** no campo de texto adiciona o item sem precisar clicar no botão.
-* **Duplo clique** em um item abre a edição no lugar (Enter salva, Esc cancela).
+* **Toque no texto** de um item para editá-lo no lugar (Enter salva, Esc cancela).
+* **Arraste** pelo ícone ⠿ para mudar a ordem dos itens (no teclado: foco no ícone e setas ↑ ↓).
+* Itens marcados descem para **Concluídos**, que pode ser recolhido ou limpo de uma vez.
 * Ao remover algo, aparece um aviso com a opção **Desfazer** por alguns segundos.
+* Cada quadro tem **cor e ícone** próprios, e o app inteiro assume a cor do quadro aberto.
 * **Setas ← →** alternam entre os quadros quando as abas estão em foco.
-* O ícone 👥 na aba indica um quadro compartilhado.
-* O botão **⋯** abre nome, ícone e exclusão do quadro (só para o dono).
+* O botão **Compartilhar** mostra quem tem acesso. Depois de convidar, envie o convite pelo
+  WhatsApp ou copie a mensagem: o app não manda e-mail sozinho.
+* O botão **⋯** abre nome, cor, ícone e exclusão do quadro (só para o dono).
+
+### Publicando uma nova versão
+
+O `sw.js` guarda o app para funcionar offline. A cada deploy, aumente o número em
+`const CACHE = 'quadro-branco-vN'`: assim o navegador descarta o cache antigo e o app mostra
+o aviso **"Nova versão disponível"** para quem já estava com ele aberto.

@@ -20,6 +20,7 @@ function sanitizeBoard(board) {
     name: typeof board?.name === 'string' ? board.name : 'Sem nome',
     icon: typeof board?.icon === 'string' ? board.icon : '📋',
     type: board?.type === 'agenda' ? 'agenda' : 'list',
+    color: typeof board?.color === 'string' ? board.color : '',
     createdAt: Number(board?.createdAt) || Date.now(),
     items: Array.isArray(board?.items) ? board.items.filter((i) => i && typeof i.text === 'string').map(sanitizeItem) : [],
   };
@@ -91,6 +92,7 @@ export function createLocalStore() {
       name: b.name,
       icon: b.icon,
       type: b.type || 'list',
+      color: b.color || '',
       createdAt: b.createdAt,
       ownerEmail: null,
       memberEmails: [],
@@ -146,8 +148,8 @@ export function createLocalStore() {
       };
     },
 
-    async createBoard({ name, icon, type }) {
-      const created = { id: newId(), name, icon, type: type === 'agenda' ? 'agenda' : 'list', createdAt: monotonicNow(), items: [] };
+    async createBoard({ name, icon, type, color }) {
+      const created = { id: newId(), name, icon, color: typeof color === 'string' ? color : '', type: type === 'agenda' ? 'agenda' : 'list', createdAt: monotonicNow(), items: [] };
       state.boards.push(created);
       commit();
       return created.id;
@@ -158,6 +160,7 @@ export function createLocalStore() {
       if (!b) return;
       if (typeof patch.name === 'string') b.name = patch.name;
       if (typeof patch.icon === 'string') b.icon = patch.icon;
+      if (typeof patch.color === 'string') b.color = patch.color;
       commit(boardId);
     },
 
@@ -220,6 +223,7 @@ export function createLocalStore() {
         name: b.name,
         icon: b.icon,
         type: b.type || 'list',
+        color: b.color || '',
         items: sortItems(b.items).map(({ text, done, order, date, time }) => ({ text, done, order, date, time })),
       }));
     },
