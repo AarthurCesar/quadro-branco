@@ -108,7 +108,8 @@ não autorizam nada sozinhos. Quem protege os dados são as regras do Firestore.
 
 ## 🔔 Lembretes da Agenda
 
-O sino 🔔 no topo liga os avisos dos compromissos das agendas e define a antecedência
+Ao abrir, enquanto os avisos estiverem desligados, o app pergunta se a pessoa quer ativá-los
+(um toque). Em **⚙️ Configurações** dá para ligar/desligar e definir a antecedência
 (na hora, 5, 15 ou 30 minutos, 1 ou 2 horas, ou 1 dia antes). Compromissos sem horário são
 avisados às 8h do dia.
 
@@ -161,7 +162,7 @@ Tudo é feito pelo navegador, sem mexer no código:
    `pushLog` para o Firestore apagar sozinho os registros de avisos enviados (a função já
    limpa os antigos a cada execução, então isso é só um reforço).
 
-Enquanto esses passos não forem feitos, o sino continua funcionando, mas só com o app aberto.
+Enquanto esses passos não forem feitos, os avisos continuam funcionando, mas só com o app aberto.
 
 ---
 

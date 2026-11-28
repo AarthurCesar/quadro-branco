@@ -37,8 +37,9 @@
   transition: --accent 0.45s ease;
 }
 
+/* Tema escuro: segue o sistema, a menos que a pessoa escolha em Configurações. */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --on-accent: #0c1020;
     --bg: #0e111a;
     --surface: #171b27;
@@ -54,6 +55,25 @@
     --shadow-lg: 0 2px 6px rgba(0, 0, 0, 0.25), 0 18px 44px rgba(0, 0, 0, 0.45);
   }
 }
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --on-accent: #0c1020;
+  --bg: #0e111a;
+  --surface: #171b27;
+  --surface-2: #1f2433;
+  --border: #2a3043;
+  --text: #e9edf7;
+  --muted: #8b97b3;
+  --danger: #f06b7c;
+  --danger-soft: rgba(240, 107, 124, 0.16);
+  --success: #3ccf8b;
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 1px 3px rgba(0, 0, 0, 0.25), 0 6px 16px rgba(0, 0, 0, 0.25);
+  --shadow-lg: 0 2px 6px rgba(0, 0, 0, 0.25), 0 18px 44px rgba(0, 0, 0, 0.45);
+}
+
+:root[data-theme="light"] { color-scheme: light; }
 
 * { box-sizing: border-box; }
 
@@ -1474,21 +1494,15 @@ input.event-time:focus { outline: none; border-color: var(--accent); }
   z-index: 20;
 }
 
-/* ---------- Lembretes da agenda ---------- */
+/* ---------- Configurações ---------- */
 
-.reminders-btn { position: relative; }
-.reminders-btn.is-on { color: var(--accent); }
-.reminders-btn.is-on::after {
-  content: '';
-  position: absolute;
-  top: 8px;
-  right: 9px;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 0 2px var(--surface);
-}
+.settings-section { padding: 4px 0 14px; }
+.settings-section + .settings-section { border-top: 1px solid var(--border); padding-top: 16px; }
+.settings-section h4 { margin: 0 0 10px; font-size: 0.95rem; }
+.settings-section .segmented { margin-bottom: 10px; }
+#reminders-test { margin-bottom: 4px; }
+
+/* ---------- Lembretes da agenda ---------- */
 
 .reminder-switch {
   display: flex;
