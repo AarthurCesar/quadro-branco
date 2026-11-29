@@ -1030,6 +1030,13 @@ h1 { margin: 0; font-size: 1.3rem; line-height: 1.2; letter-spacing: -0.02em; }
   .agenda-form .agenda-time { flex: 1 1 8.5em; order: 2; }
 }
 
+.agenda-hint {
+  margin: -4px 0 12px;
+  padding: 0 14px;
+  font-size: 0.85rem;
+  color: var(--danger, #f87171);
+}
+
 .agenda-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 
 .event-time {

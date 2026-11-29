@@ -911,7 +911,7 @@ function buildEvent(item, editable) {
   if (editable) {
     timeEl = document.createElement('input');
     timeEl.className = 'event-time';
-    setupTimeInput(timeEl, item.time || '');
+    setupTimeInput(timeEl, item.time || '', { onInvalid: () => { shake(timeEl); toast(TIME_HINT); } });
     timeEl.placeholder = 'Dia todo';
     timeEl.setAttribute('aria-label', 'Horário');
     timeEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') timeEl.blur(); });
@@ -947,7 +947,7 @@ async function addEvent(event) {
   if (time === null) {
     $('agenda-time').focus();
     shake($('agenda-time'));
-    toast('Horário inválido. Use algo como 14:30.');
+    showTimeHint(true);
     return;
   }
   if (!text) {
@@ -959,6 +959,7 @@ async function addEvent(event) {
 
   $('agenda-text').value = '';
   $('agenda-time').value = '';
+  showTimeHint(false);
 
   app.calSelected = date;
   const d = parseISO(date);
@@ -975,6 +976,14 @@ function shiftMonth(delta) {
   const d = new Date(app.calMonth.year, app.calMonth.month + delta, 1);
   app.calMonth = { year: d.getFullYear(), month: d.getMonth() };
   renderCalendar(delta);
+}
+
+const TIME_HINT = 'Esse horário não existe. Use de 0:00 a 23:59, como 6:30 ou 14:45.';
+
+function showTimeHint(show) {
+  const hint = $('agenda-time-hint');
+  hint.textContent = show ? TIME_HINT : '';
+  hint.hidden = !show;
 }
 
 function shake(el) {
@@ -1560,7 +1569,10 @@ function bindUi() {
     });
   }
 
-  setupTimeInput($('agenda-time'));
+  setupTimeInput($('agenda-time'), '', {
+    onInvalid: () => { shake($('agenda-time')); showTimeHint(true); },
+    onValid: () => showTimeHint(false),
+  });
   $('agenda-time').placeholder = 'Horário (--:--)';
   $('agenda-form').addEventListener('submit', addEvent);
   $('cal-prev').addEventListener('click', () => shiftMonth(-1));
