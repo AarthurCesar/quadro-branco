@@ -180,3 +180,23 @@ export function describeError(err) {
   }
   return err && err.message ? err.message : 'Algo deu errado.';
 }
+
+/**
+ * Lista de horários (de 15 em 15 min) para um <select>. Usamos isso no lugar
+ * de <input type="time"> porque o relógio nativo do Android sai cortado
+ * quando a fonte do aparelho está grande.
+ */
+export function fillTimeSelect(select, value = '', emptyLabel = 'Sem horário') {
+  select.textContent = '';
+  const times = [];
+  for (let h = 0; h < 24; h++) {
+    for (let m = 0; m < 60; m += 15) times.push(`${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`);
+  }
+  if (value && !times.includes(value)) {
+    times.push(value);
+    times.sort();
+  }
+  select.append(new Option(emptyLabel, ''));
+  for (const t of times) select.append(new Option(t, t));
+  select.value = value || '';
+}

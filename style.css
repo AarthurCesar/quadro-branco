@@ -985,7 +985,8 @@ h1 { margin: 0; font-size: 1.3rem; line-height: 1.2; letter-spacing: -0.02em; }
 .agenda-form .agenda-time { grid-area: time; }
 .agenda-form .composer-btn { grid-area: add; width: 46px; height: 46px; }
 
-.agenda-form input {
+.agenda-form input,
+.agenda-form select {
   box-sizing: border-box;
   display: block;
   width: 100%;
@@ -1003,16 +1004,26 @@ h1 { margin: 0; font-size: 1.3rem; line-height: 1.2; letter-spacing: -0.02em; }
 /* No Chrome do Android, data e hora viram "selects" com largura própria
    que ignora o grid; sem a aparência nativa eles respeitam a coluna. */
 .agenda-form input[type="date"],
-.agenda-form input[type="time"] {
+.agenda-form select {
   -webkit-appearance: none;
   appearance: none;
   font-size: 0.92rem;
   font-variant-numeric: tabular-nums;
 }
 
+.agenda-form select {
+  padding-right: 34px;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: right 18px center, right 13px center;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+  cursor: pointer;
+}
+
 .agenda-form input::-webkit-date-and-time-value { text-align: left; margin: 0; }
 
-.agenda-form input:focus {
+.agenda-form input:focus,
+.agenda-form select:focus {
   outline: none;
   border-color: var(--accent);
   background: var(--surface);
@@ -1045,8 +1056,12 @@ span.event-time {
   background: var(--accent-soft);
 }
 
-input.event-time {
-  width: 96px;
+select.event-time {
+  -webkit-appearance: none;
+  appearance: none;
+  width: auto;
+  text-align: center;
+  cursor: pointer;
   padding: 5px 8px;
   border: 1px solid transparent;
   border-radius: 999px;
@@ -1057,7 +1072,7 @@ input.event-time {
   font-size: 0.85rem;
 }
 
-input.event-time:focus { outline: none; border-color: var(--accent); }
+select.event-time:focus { outline: none; border-color: var(--accent); }
 
 /* ---------- Diálogos ---------- */
 

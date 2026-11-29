@@ -2,6 +2,7 @@ import {
   $, toast, describeError, initialOf, normalizeEmail, isValidEmail,
   todayISO, parseISO, eventOrder, isValidISODate,
   monthMatrix, weekdayNames, formatMonthYear, formatDayLong,
+  fillTimeSelect,
 } from './util.js';
 import { createLocalStore } from './local-store.js';
 import { createCloudStore } from './cloud-store.js';
@@ -908,10 +909,9 @@ function buildEvent(item, editable) {
 
   let timeEl;
   if (editable) {
-    timeEl = document.createElement('input');
-    timeEl.type = 'time';
+    timeEl = document.createElement('select');
     timeEl.className = 'event-time';
-    timeEl.value = item.time || '';
+    fillTimeSelect(timeEl, item.time || '', 'Dia todo');
     timeEl.setAttribute('aria-label', 'Horário');
     timeEl.addEventListener('change', () => {
       const time = timeEl.value || '';
@@ -1545,6 +1545,7 @@ function bindUi() {
     });
   }
 
+  fillTimeSelect($('agenda-time'));
   $('agenda-form').addEventListener('submit', addEvent);
   $('cal-prev').addEventListener('click', () => shiftMonth(-1));
   $('cal-next').addEventListener('click', () => shiftMonth(1));
