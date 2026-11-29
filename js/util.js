@@ -182,7 +182,23 @@ export function describeError(err) {
 }
 
 /**
- * Campo de horário digitado (teclado numérico, "1430" vira "14:30").
+ * Divide os dígitos digitados em hora e minuto, do jeito que a gente escreve:
+ * "630" → 6:30, "1430" → 14:30, "9" → 9, "715" → 7:15. Hora com um dígito
+ * quando não pode ter dois (3–9, ou 2 seguido de 4–9) ou quando há 3 dígitos.
+ */
+function splitTimeDigits(raw) {
+  let digits = String(raw || '').replace(/\D/g, '');
+  const oneDigitHour = /^[3-9]/.test(digits) || /^2[4-9]/.test(digits);
+  digits = digits.slice(0, oneDigitHour ? 3 : 4);
+  if (digits.length <= 2 && !oneDigitHour) return { h: digits, m: null, digits };
+  const hLen = oneDigitHour || digits.length === 3 ? 1 : 2;
+  const m = digits.slice(hLen);
+  return { h: digits.slice(0, hLen), m: m || null, digits };
+}
+
+/**
+ * Campo de horário digitado (teclado numérico). Os dois-pontos entram
+ * sozinhos enquanto digita: "630" aparece 6:30, "1430" aparece 14:30.
  * Usamos isso no lugar de <input type="time"> porque o relógio nativo do
  * Android sai cortado quando a fonte do aparelho está grande.
  */
@@ -194,22 +210,17 @@ export function setupTimeInput(input, value = '') {
   input.placeholder = '--:--';
   input.value = value || '';
   input.addEventListener('input', () => {
-    const digits = input.value.replace(/\D/g, '').slice(0, 4);
-    input.value = digits.length > 2 ? `${digits.slice(0, 2)}:${digits.slice(2)}` : digits;
+    const { h, m } = splitTimeDigits(input.value);
+    input.value = m === null ? h : `${h}:${m}`;
   });
 }
 
-/** "9" → "09:00", "930" → "09:30", "1430" → "14:30"; '' se vazio; null se inválido. */
+/** "9" → "09:00", "630" → "06:30", "1430" → "14:30"; '' se vazio; null se inválido. */
 export function parseTimeInput(text) {
-  const digits = String(text || '').replace(/\D/g, '');
+  const { h, m, digits } = splitTimeDigits(text);
   if (!digits) return '';
-  let h;
-  let m;
-  if (digits.length <= 2) { h = digits; m = '0'; }
-  else if (digits.length === 3) { h = digits.slice(0, 1); m = digits.slice(1); }
-  else { h = digits.slice(0, 2); m = digits.slice(2, 4); }
   const hh = Number(h);
-  const mm = Number(m);
+  const mm = m === null ? 0 : Number(m.length === 1 ? `${m}0` : m);
   if (hh > 23 || mm > 59) return null;
   return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
 }
