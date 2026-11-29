@@ -2,7 +2,7 @@ import {
   $, toast, describeError, initialOf, normalizeEmail, isValidEmail,
   todayISO, parseISO, eventOrder, isValidISODate,
   monthMatrix, weekdayNames, formatMonthYear, formatDayLong,
-  fillTimeSelect,
+  setupTimeInput, parseTimeInput,
 } from './util.js';
 import { createLocalStore } from './local-store.js';
 import { createCloudStore } from './cloud-store.js';
@@ -909,12 +909,21 @@ function buildEvent(item, editable) {
 
   let timeEl;
   if (editable) {
-    timeEl = document.createElement('select');
+    timeEl = document.createElement('input');
     timeEl.className = 'event-time';
-    fillTimeSelect(timeEl, item.time || '', 'Dia todo');
+    setupTimeInput(timeEl, item.time || '');
+    timeEl.placeholder = 'Dia todo';
     timeEl.setAttribute('aria-label', 'Horário');
+    timeEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') timeEl.blur(); });
     timeEl.addEventListener('change', () => {
-      const time = timeEl.value || '';
+      const time = parseTimeInput(timeEl.value);
+      if (time === null) {
+        timeEl.value = item.time || '';
+        shake(timeEl);
+        return;
+      }
+      timeEl.value = time;
+      if (time === (item.time || '')) return;
       run(app.store.updateItem(app.activeId, item.id, { time, order: eventOrder(item.date, time) }));
     });
   } else {
@@ -934,7 +943,13 @@ async function addEvent(event) {
 
   const text = $('agenda-text').value.trim();
   const date = $('agenda-date').value || app.calSelected;
-  const time = $('agenda-time').value || '';
+  const time = parseTimeInput($('agenda-time').value);
+  if (time === null) {
+    $('agenda-time').focus();
+    shake($('agenda-time'));
+    toast('Horário inválido. Use algo como 14:30.');
+    return;
+  }
   if (!text) {
     $('agenda-text').focus();
     shake($('agenda-text'));
@@ -1545,7 +1560,8 @@ function bindUi() {
     });
   }
 
-  fillTimeSelect($('agenda-time'));
+  setupTimeInput($('agenda-time'));
+  $('agenda-time').placeholder = 'Horário (--:--)';
   $('agenda-form').addEventListener('submit', addEvent);
   $('cal-prev').addEventListener('click', () => shiftMonth(-1));
   $('cal-next').addEventListener('click', () => shiftMonth(1));

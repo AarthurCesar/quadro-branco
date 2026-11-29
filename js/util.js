@@ -182,21 +182,34 @@ export function describeError(err) {
 }
 
 /**
- * Lista de horários (de 15 em 15 min) para um <select>. Usamos isso no lugar
- * de <input type="time"> porque o relógio nativo do Android sai cortado
- * quando a fonte do aparelho está grande.
+ * Campo de horário digitado (teclado numérico, "1430" vira "14:30").
+ * Usamos isso no lugar de <input type="time"> porque o relógio nativo do
+ * Android sai cortado quando a fonte do aparelho está grande.
  */
-export function fillTimeSelect(select, value = '', emptyLabel = 'Sem horário') {
-  select.textContent = '';
-  const times = [];
-  for (let h = 0; h < 24; h++) {
-    for (let m = 0; m < 60; m += 15) times.push(`${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`);
-  }
-  if (value && !times.includes(value)) {
-    times.push(value);
-    times.sort();
-  }
-  select.append(new Option(emptyLabel, ''));
-  for (const t of times) select.append(new Option(t, t));
-  select.value = value || '';
+export function setupTimeInput(input, value = '') {
+  input.type = 'text';
+  input.inputMode = 'numeric';
+  input.autocomplete = 'off';
+  input.maxLength = 5;
+  input.placeholder = '--:--';
+  input.value = value || '';
+  input.addEventListener('input', () => {
+    const digits = input.value.replace(/\D/g, '').slice(0, 4);
+    input.value = digits.length > 2 ? `${digits.slice(0, 2)}:${digits.slice(2)}` : digits;
+  });
+}
+
+/** "9" → "09:00", "930" → "09:30", "1430" → "14:30"; '' se vazio; null se inválido. */
+export function parseTimeInput(text) {
+  const digits = String(text || '').replace(/\D/g, '');
+  if (!digits) return '';
+  let h;
+  let m;
+  if (digits.length <= 2) { h = digits; m = '0'; }
+  else if (digits.length === 3) { h = digits.slice(0, 1); m = digits.slice(1); }
+  else { h = digits.slice(0, 2); m = digits.slice(2, 4); }
+  const hh = Number(h);
+  const mm = Number(m);
+  if (hh > 23 || mm > 59) return null;
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
 }
