@@ -180,3 +180,72 @@ export function describeError(err) {
   }
   return err && err.message ? err.message : 'Algo deu errado.';
 }
+
+/**
+ * Divide os dígitos digitados em hora e minuto, do jeito que a gente escreve:
+ * "630" → 6:30, "1430" → 14:30, "190" → 19:0 (indo para 19:05), "9" → 9.
+ * Hora com um dígito quando não pode ter dois (3–9, ou 2 seguido de 4–9).
+ */
+function splitTimeDigits(raw) {
+  let digits = String(raw || '').replace(/\D/g, '');
+  const oneDigitHour = /^[3-9]/.test(digits) || /^2[4-9]/.test(digits);
+  digits = digits.slice(0, oneDigitHour ? 3 : 4);
+  if (digits.length <= 2 && !oneDigitHour) return { h: digits, m: null, digits };
+  let hLen = 2;
+  if (oneDigitHour) hLen = 1;
+  else if (digits.length === 3 && Number(digits[1]) <= 5) hLen = 1; // 130 → 1:30
+  const m = digits.slice(hLen);
+  return { h: digits.slice(0, hLen), m: m || null, digits };
+}
+
+/** true se o que foi digitado ainda pode virar um horário de verdade. */
+function isPossibleTime({ h, m }) {
+  if (Number(h) > 23) return false;
+  return m === null || Number(m[0]) <= 5;
+}
+
+/**
+ * Campo de horário digitado (teclado numérico). Os dois-pontos entram
+ * sozinhos enquanto digita: "630" aparece 6:30, "1430" aparece 14:30.
+ * Um dígito que formaria um horário impossível (ex.: 2:9) nem entra:
+ * o campo fica como estava e `onInvalid(tentativas)` é chamado; o app
+ * só mostra o aviso quando a pessoa insiste (2ª tentativa seguida).
+ * Usamos isso no lugar de <input type="time"> porque o relógio nativo do
+ * Android sai cortado quando a fonte do aparelho está grande.
+ */
+export function setupTimeInput(input, value = '', { onInvalid, onValid } = {}) {
+  input.type = 'text';
+  input.inputMode = 'numeric';
+  input.autocomplete = 'off';
+  input.maxLength = 5;
+  input.placeholder = '--:--';
+  input.value = value || '';
+  let last = input.value;
+  let tries = 0;
+  input.addEventListener('input', () => {
+    const parts = splitTimeDigits(input.value);
+    if (!isPossibleTime(parts)) {
+      input.value = last;
+      tries += 1;
+      onInvalid?.(tries);
+      return;
+    }
+    tries = 0;
+    input.value = parts.m === null ? parts.h : `${parts.h}:${parts.m}`;
+    last = input.value;
+    onValid?.();
+  });
+  // Quando o app troca o valor por código (ex.: limpar o campo).
+  input.addEventListener('focus', () => { last = input.value; });
+}
+
+/** "9" → "09:00", "630" → "06:30", "1430" → "14:30"; '' se vazio; null se inválido. */
+export function parseTimeInput(text) {
+  const parts = splitTimeDigits(text);
+  if (!parts.digits) return '';
+  if (!isPossibleTime(parts)) return null;
+  const hh = Number(parts.h);
+  const mm = parts.m === null ? 0 : Number(parts.m.length === 1 ? `${parts.m}0` : parts.m);
+  if (hh > 23 || mm > 59) return null;
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+}

@@ -84,6 +84,9 @@
 
 html, body { margin: 0; min-height: 100%; }
 
+/* Nada pode empurrar a página para os lados no celular. */
+html, body { max-width: 100%; overflow-x: clip; }
+
 body {
   background:
     radial-gradient(1200px 500px at 50% -180px, var(--bg-tint), transparent 70%),
@@ -880,7 +883,7 @@ h1 { margin: 0; font-size: 1.3rem; line-height: 1.2; letter-spacing: -0.02em; }
 .cal-weekdays,
 .cal-grid {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 4px;
 }
 
@@ -903,6 +906,8 @@ h1 { margin: 0; font-size: 1.3rem; line-height: 1.2; letter-spacing: -0.02em; }
 
 .cal-day {
   position: relative;
+  min-width: 0;
+  padding: 0;
   aspect-ratio: 1 / 1;
   display: flex;
   align-items: center;
@@ -968,20 +973,45 @@ h1 { margin: 0; font-size: 1.3rem; line-height: 1.2; letter-spacing: -0.02em; }
 
 .agenda-form {
   display: grid;
-  grid-template-columns: 1fr auto auto auto;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 11rem) minmax(0, 8rem) auto;
+  grid-template-areas: "text date time add";
+  align-items: center;
   gap: 8px;
   margin-bottom: 12px;
 }
 
+.agenda-form .agenda-text { grid-area: text; }
+.agenda-form .agenda-date { grid-area: date; }
+.agenda-form .agenda-time { grid-area: time; }
+.agenda-form .composer-btn { grid-area: add; width: 46px; height: 46px; }
+
 .agenda-form input {
-  padding: 11px 14px;
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  height: 46px;
+  padding: 0 14px;
   border: 1.5px solid var(--border);
   border-radius: 999px;
   background: var(--surface-2);
   color: var(--text);
   font: inherit;
-  min-width: 0;
 }
+
+/* No Chrome do Android, data e hora viram "selects" com largura própria
+   que ignora o grid; sem a aparência nativa eles respeitam a coluna. */
+.agenda-form .agenda-time { font-variant-numeric: tabular-nums; }
+
+.agenda-form input[type="date"] {
+  -webkit-appearance: none;
+  appearance: none;
+  font-size: 0.92rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.agenda-form input::-webkit-date-and-time-value { text-align: left; margin: 0; }
 
 .agenda-form input:focus {
   outline: none;
@@ -990,9 +1020,21 @@ h1 { margin: 0; font-size: 1.3rem; line-height: 1.2; letter-spacing: -0.02em; }
   box-shadow: 0 0 0 4px var(--accent-soft);
 }
 
+/* Celular: texto + botão em cima, data e hora dividindo a linha de baixo
+   (e uma embaixo da outra se a fonte do aparelho for grande demais). */
 @media (max-width: 520px) {
-  .agenda-form { grid-template-columns: 1fr 1fr auto; }
-  .agenda-form .agenda-text { grid-column: 1 / -1; }
+  .agenda-form { display: flex; flex-wrap: wrap; }
+  .agenda-form .agenda-text { flex: 1 1 calc(100% - 54px); order: 0; }
+  .agenda-form .composer-btn { flex: none; order: 1; }
+  .agenda-form .agenda-date,
+  .agenda-form .agenda-time { flex: 1 1 8.5em; order: 2; }
+}
+
+.agenda-hint {
+  margin: -4px 0 12px;
+  padding: 0 14px;
+  font-size: 0.85rem;
+  color: var(--danger, #f87171);
 }
 
 .agenda-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
@@ -1012,7 +1054,8 @@ span.event-time {
 }
 
 input.event-time {
-  width: 96px;
+  width: 84px;
+  text-align: center;
   padding: 5px 8px;
   border: 1px solid transparent;
   border-radius: 999px;

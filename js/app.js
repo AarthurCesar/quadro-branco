@@ -2,6 +2,7 @@ import {
   $, toast, describeError, initialOf, normalizeEmail, isValidEmail,
   todayISO, parseISO, eventOrder, isValidISODate,
   monthMatrix, weekdayNames, formatMonthYear, formatDayLong,
+  setupTimeInput, parseTimeInput,
 } from './util.js';
 import { createLocalStore } from './local-store.js';
 import { createCloudStore } from './cloud-store.js';
@@ -909,12 +910,20 @@ function buildEvent(item, editable) {
   let timeEl;
   if (editable) {
     timeEl = document.createElement('input');
-    timeEl.type = 'time';
     timeEl.className = 'event-time';
-    timeEl.value = item.time || '';
+    setupTimeInput(timeEl, item.time || '', { onInvalid: (tries) => { shake(timeEl); if (tries >= 2) toast(TIME_HINT); } });
+    timeEl.placeholder = 'Dia todo';
     timeEl.setAttribute('aria-label', 'Horário');
+    timeEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') timeEl.blur(); });
     timeEl.addEventListener('change', () => {
-      const time = timeEl.value || '';
+      const time = parseTimeInput(timeEl.value);
+      if (time === null) {
+        timeEl.value = item.time || '';
+        shake(timeEl);
+        return;
+      }
+      timeEl.value = time;
+      if (time === (item.time || '')) return;
       run(app.store.updateItem(app.activeId, item.id, { time, order: eventOrder(item.date, time) }));
     });
   } else {
@@ -934,7 +943,13 @@ async function addEvent(event) {
 
   const text = $('agenda-text').value.trim();
   const date = $('agenda-date').value || app.calSelected;
-  const time = $('agenda-time').value || '';
+  const time = parseTimeInput($('agenda-time').value);
+  if (time === null) {
+    $('agenda-time').focus();
+    shake($('agenda-time'));
+    showTimeHint(true);
+    return;
+  }
   if (!text) {
     $('agenda-text').focus();
     shake($('agenda-text'));
@@ -944,6 +959,7 @@ async function addEvent(event) {
 
   $('agenda-text').value = '';
   $('agenda-time').value = '';
+  showTimeHint(false);
 
   app.calSelected = date;
   const d = parseISO(date);
@@ -960,6 +976,14 @@ function shiftMonth(delta) {
   const d = new Date(app.calMonth.year, app.calMonth.month + delta, 1);
   app.calMonth = { year: d.getFullYear(), month: d.getMonth() };
   renderCalendar(delta);
+}
+
+const TIME_HINT = 'Esse horário não existe. Use de 0:00 a 23:59, como 6:30 ou 14:45.';
+
+function showTimeHint(show) {
+  const hint = $('agenda-time-hint');
+  hint.textContent = show ? TIME_HINT : '';
+  hint.hidden = !show;
 }
 
 function shake(el) {
@@ -1545,6 +1569,11 @@ function bindUi() {
     });
   }
 
+  setupTimeInput($('agenda-time'), '', {
+    onInvalid: (tries) => { shake($('agenda-time')); if (tries >= 2) showTimeHint(true); },
+    onValid: () => showTimeHint(false),
+  });
+  $('agenda-time').placeholder = 'Horário (--:--)';
   $('agenda-form').addEventListener('submit', addEvent);
   $('cal-prev').addEventListener('click', () => shiftMonth(-1));
   $('cal-next').addEventListener('click', () => shiftMonth(1));

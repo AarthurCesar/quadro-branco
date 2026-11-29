@@ -154,11 +154,12 @@
               <input id="agenda-text" class="agenda-text" type="text" maxlength="200"
                      placeholder="O que fazer neste dia…" aria-label="Descrição do compromisso">
               <input id="agenda-date" class="agenda-date" type="date" aria-label="Data do compromisso">
-              <input id="agenda-time" class="agenda-time" type="time" aria-label="Horário">
+              <input id="agenda-time" class="agenda-time" type="text" inputmode="numeric" maxlength="5" placeholder="Horário (--:--)" aria-label="Horário">
               <button class="composer-btn" type="submit" aria-label="Adicionar compromisso">
                 <svg aria-hidden="true"><use href="#i-plus"/></svg>
               </button>
             </form>
+            <p id="agenda-time-hint" class="agenda-hint" role="status" hidden></p>
 
             <ul id="agenda-list" class="agenda-list" aria-label="Compromissos do dia"></ul>
             <div id="agenda-empty" class="empty-state small">
