@@ -208,7 +208,8 @@ function isPossibleTime({ h, m }) {
  * Campo de horário digitado (teclado numérico). Os dois-pontos entram
  * sozinhos enquanto digita: "630" aparece 6:30, "1430" aparece 14:30.
  * Um dígito que formaria um horário impossível (ex.: 2:9) nem entra:
- * o campo fica como estava e `onInvalid` é chamado para avisar.
+ * o campo fica como estava e `onInvalid(tentativas)` é chamado; o app
+ * só mostra o aviso quando a pessoa insiste (2ª tentativa seguida).
  * Usamos isso no lugar de <input type="time"> porque o relógio nativo do
  * Android sai cortado quando a fonte do aparelho está grande.
  */
@@ -220,13 +221,16 @@ export function setupTimeInput(input, value = '', { onInvalid, onValid } = {}) {
   input.placeholder = '--:--';
   input.value = value || '';
   let last = input.value;
+  let tries = 0;
   input.addEventListener('input', () => {
     const parts = splitTimeDigits(input.value);
     if (!isPossibleTime(parts)) {
       input.value = last;
-      onInvalid?.();
+      tries += 1;
+      onInvalid?.(tries);
       return;
     }
+    tries = 0;
     input.value = parts.m === null ? parts.h : `${parts.h}:${parts.m}`;
     last = input.value;
     onValid?.();

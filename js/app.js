@@ -911,7 +911,7 @@ function buildEvent(item, editable) {
   if (editable) {
     timeEl = document.createElement('input');
     timeEl.className = 'event-time';
-    setupTimeInput(timeEl, item.time || '', { onInvalid: () => { shake(timeEl); toast(TIME_HINT); } });
+    setupTimeInput(timeEl, item.time || '', { onInvalid: (tries) => { shake(timeEl); if (tries >= 2) toast(TIME_HINT); } });
     timeEl.placeholder = 'Dia todo';
     timeEl.setAttribute('aria-label', 'Horário');
     timeEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') timeEl.blur(); });
@@ -1570,7 +1570,7 @@ function bindUi() {
   }
 
   setupTimeInput($('agenda-time'), '', {
-    onInvalid: () => { shake($('agenda-time')); showTimeHint(true); },
+    onInvalid: (tries) => { shake($('agenda-time')); if (tries >= 2) showTimeHint(true); },
     onValid: () => showTimeHint(false),
   });
   $('agenda-time').placeholder = 'Horário (--:--)';
