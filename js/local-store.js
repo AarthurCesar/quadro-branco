@@ -39,6 +39,23 @@ function sanitizeItem(item) {
 }
 
 /** Converte o formato antigo (abas fixas Tarefas/Desejos) em quadros. */
+function newItem(text, extra, now) {
+  const item = {
+    id: newId(),
+    text,
+    done: false,
+    order: Number.isFinite(extra.order) ? extra.order : now,
+    date: typeof extra.date === 'string' ? extra.date : '',
+    time: typeof extra.time === 'string' ? extra.time : '',
+    createdAt: now,
+  };
+  if (extra.series) {
+    item.series = extra.series;
+    item.repeat = extra.repeat || '';
+  }
+  return item;
+}
+
 function migrateFromV1() {
   let old = null;
   try {
@@ -172,16 +189,31 @@ export function createLocalStore() {
     async addItem(boardId, text, extra = {}) {
       const b = board(boardId);
       if (!b) return;
+      b.items.push(newItem(text, extra, monotonicNow()));
+      commit(boardId);
+    },
+
+    /** Vários de uma vez (as repetições de um compromisso). */
+    async addItems(boardId, list) {
+      const b = board(boardId);
+      if (!b) return;
       const now = monotonicNow();
-      b.items.push({
-        id: newId(),
-        text,
-        done: false,
-        order: Number.isFinite(extra.order) ? extra.order : now,
-        date: typeof extra.date === 'string' ? extra.date : '',
-        time: typeof extra.time === 'string' ? extra.time : '',
-        createdAt: now,
-      });
+      for (const { text, ...extra } of list) b.items.push(newItem(text, extra, now));
+      commit(boardId);
+    },
+
+    async removeItems(boardId, ids) {
+      const b = board(boardId);
+      if (!b) return;
+      const gone = new Set(ids);
+      b.items = b.items.filter((i) => !gone.has(i.id));
+      commit(boardId);
+    },
+
+    async restoreItems(boardId, items) {
+      const b = board(boardId);
+      if (!b) return;
+      for (const item of items) if (!b.items.some((i) => i.id === item.id)) b.items.push({ ...item });
       commit(boardId);
     },
 
@@ -224,7 +256,7 @@ export function createLocalStore() {
         icon: b.icon,
         type: b.type || 'list',
         color: b.color || '',
-        items: sortItems(b.items).map(({ text, done, order, date, time }) => ({ text, done, order, date, time })),
+        items: sortItems(b.items).map(({ text, done, order, date, time, series, repeat }) => ({ text, done, order, date, time, series, repeat })),
       }));
     },
   };

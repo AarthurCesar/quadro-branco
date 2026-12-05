@@ -59,8 +59,48 @@ export function createCloudStore({ db, dbMod }, user) {
       order: Number(data.order) || 0,
       date: typeof data.date === 'string' ? data.date : '',
       time: typeof data.time === 'string' ? data.time : '',
+      series: typeof data.series === 'string' ? data.series : '',
+      repeat: typeof data.repeat === 'string' ? data.repeat : '',
       createdAt: Number(data.createdAt) || 0,
     };
+  }
+
+  function newItemData(text, extra, now) {
+    const data = {
+      text,
+      done: false,
+      order: Number.isFinite(extra.order) ? extra.order : now,
+      date: typeof extra.date === 'string' ? extra.date : '',
+      time: typeof extra.time === 'string' ? extra.time : '',
+      createdAt: now,
+      createdBy: me,
+      updatedAt: now,
+      updatedBy: me,
+    };
+    if (extra.series) {
+      data.series = extra.series;
+      data.repeat = extra.repeat || '';
+    }
+    return data;
+  }
+
+  function restoredData(item) {
+    const data = {
+      text: item.text,
+      done: item.done,
+      order: item.order,
+      date: typeof item.date === 'string' ? item.date : '',
+      time: typeof item.time === 'string' ? item.time : '',
+      createdAt: item.createdAt || item.order,
+      createdBy: me,
+      updatedAt: Date.now(),
+      updatedBy: me,
+    };
+    if (item.series) {
+      data.series = item.series;
+      data.repeat = item.repeat || '';
+    }
+    return data;
   }
 
   return {
@@ -122,17 +162,33 @@ export function createCloudStore({ db, dbMod }, user) {
 
     async addItem(boardId, text, extra = {}) {
       const now = monotonicNow();
-      await addDoc(itemsRef(boardId), {
-        text,
-        done: false,
-        order: Number.isFinite(extra.order) ? extra.order : now,
-        date: typeof extra.date === 'string' ? extra.date : '',
-        time: typeof extra.time === 'string' ? extra.time : '',
-        createdAt: now,
-        createdBy: me,
-        updatedAt: now,
-        updatedBy: me,
-      });
+      await addDoc(itemsRef(boardId), newItemData(text, extra, now));
+    },
+
+    /** Vários de uma vez (as repetições de um compromisso). */
+    async addItems(boardId, list) {
+      const now = monotonicNow();
+      for (let i = 0; i < list.length; i += 400) {
+        const batch = writeBatch(db);
+        for (const { text, ...extra } of list.slice(i, i + 400)) batch.set(doc(itemsRef(boardId)), newItemData(text, extra, now));
+        await batch.commit();
+      }
+    },
+
+    async removeItems(boardId, ids) {
+      for (let i = 0; i < ids.length; i += 400) {
+        const batch = writeBatch(db);
+        for (const id of ids.slice(i, i + 400)) batch.delete(doc(db, 'boards', boardId, 'items', id));
+        await batch.commit();
+      }
+    },
+
+    async restoreItems(boardId, items) {
+      for (let i = 0; i < items.length; i += 400) {
+        const batch = writeBatch(db);
+        for (const item of items.slice(i, i + 400)) batch.set(doc(db, 'boards', boardId, 'items', item.id), restoredData(item));
+        await batch.commit();
+      }
     },
 
     async updateItem(boardId, itemId, patch) {
@@ -150,17 +206,7 @@ export function createCloudStore({ db, dbMod }, user) {
     },
 
     async restoreItem(boardId, item) {
-      await setDoc(doc(db, 'boards', boardId, 'items', item.id), {
-        text: item.text,
-        done: item.done,
-        order: item.order,
-        date: typeof item.date === 'string' ? item.date : '',
-        time: typeof item.time === 'string' ? item.time : '',
-        createdAt: item.createdAt || item.order,
-        createdBy: me,
-        updatedAt: Date.now(),
-        updatedBy: me,
-      });
+      await setDoc(doc(db, 'boards', boardId, 'items', item.id), restoredData(item));
     },
 
     async clearDone(boardId) {
@@ -230,6 +276,7 @@ export function createCloudStore({ db, dbMod }, user) {
           const batch = writeBatch(db);
           for (const item of board.items.slice(i, i + 400)) {
             batch.set(doc(itemsRef(id)), {
+              ...(item.series ? { series: item.series, repeat: item.repeat || '' } : {}),
               text: item.text,
               done: item.done,
               order: item.order,

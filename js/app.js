@@ -2,7 +2,7 @@ import {
   $, toast, describeError, initialOf, normalizeEmail, isValidEmail,
   todayISO, parseISO, eventOrder, isValidISODate,
   monthMatrix, weekdayNames, formatMonthYear, formatDayLong,
-  setupTimeInput, parseTimeInput,
+  setupTimeInput, parseTimeInput, newId, REPEATS, repeatInfo, repeatDates,
 } from './util.js';
 import { createLocalStore } from './local-store.js';
 import { createCloudStore } from './cloud-store.js';
@@ -54,6 +54,9 @@ const app = {
   pickedColor: PALETTE[0].id,
   calSelected: null,
   calMonth: null,
+  formAllDay: false,
+  formRepeat: '',
+  suppressClickUntil: 0,
   showDone: readPref('showDone', true),
 };
 
@@ -495,7 +498,10 @@ function buildItem(item) {
     grip.setAttribute('aria-label', `Arrastar "${item.text}" para mudar a ordem`);
     grip.title = 'Arraste para reordenar';
     grip.append(svgIcon('grip'));
-    grip.addEventListener('pointerdown', (event) => startDrag(event, li, item));
+    grip.addEventListener('pointerdown', (event) => startDrag(event, li, {
+      list: $('list'),
+      commit: (target) => commitMove(item, target),
+    }));
     grip.addEventListener('keydown', (event) => moveWithKeyboard(event, item));
     li.append(grip);
   }
@@ -532,7 +538,11 @@ function buildText(item, editable, li) {
     text.setAttribute('role', 'button');
     text.setAttribute('aria-label', `Editar "${item.text}"`);
     text.title = 'Toque para editar';
-    text.addEventListener('click', () => startEditing(li, item));
+    text.addEventListener('click', () => {
+      // Soltar um compromisso arrastado não deve abrir a edição.
+      if (Date.now() < app.suppressClickUntil) return;
+      startEditing(li, item);
+    });
     text.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' || event.key === ' ') {
         event.preventDefault();
@@ -543,14 +553,14 @@ function buildText(item, editable, li) {
   return text;
 }
 
-function buildDelete(item, li) {
+function buildDelete(item, li, onRemove = removeItem) {
   const del = document.createElement('button');
   del.type = 'button';
   del.className = 'del';
   del.append(svgIcon('trash'));
   del.setAttribute('aria-label', `Remover "${item.text}"`);
   del.title = 'Remover';
-  del.addEventListener('click', () => removeItem(item, li));
+  del.addEventListener('click', () => onRemove(item, li));
   return del;
 }
 
@@ -641,11 +651,15 @@ function commitMove(item, targetIndex) {
   });
 }
 
-function startDrag(event, li, item) {
+/**
+ * Arrasta a linha `li` dentro de `list`. `commit(target)` grava a nova posição.
+ * `capture` é o elemento que segue o dedo (o botão de arrastar, ou a própria
+ * linha quando o arraste começa segurando o compromisso).
+ */
+function startDrag(event, li, { list, commit, capture }) {
   if (!canEdit() || event.button > 0) return;
   event.preventDefault();
 
-  const list = $('list');
   const rows = [...list.children];
   const index = rows.indexOf(li);
   if (index === -1) return;
@@ -658,8 +672,8 @@ function startDrag(event, li, item) {
   app.dragging = true;
   li.classList.add('dragging');
   list.classList.add('is-dragging');
-  const grip = event.currentTarget;
-  grip.setPointerCapture?.(event.pointerId);
+  const grip = capture || event.currentTarget;
+  try { grip.setPointerCapture?.(event.pointerId); } catch { /* o dedo já saiu */ }
 
   const onMove = (e) => {
     const dy = e.clientY - startY;
@@ -689,6 +703,7 @@ function startDrag(event, li, item) {
     list.classList.remove('is-dragging');
     li.classList.remove('dragging');
     app.dragging = false;
+    app.suppressClickUntil = Date.now() + 400;
 
     if (target === index) {
       for (const row of rows) row.style.transform = '';
@@ -701,7 +716,7 @@ function startDrag(event, li, item) {
     // As linhas ficam deslocadas até a lista ser redesenhada; o FLIP parte
     // dessas posições e o movimento termina sem salto.
     app.pendingItemsRender = false;
-    commitMove(item, target);
+    commit(target);
   };
 
   grip.addEventListener('pointermove', onMove);
@@ -803,7 +818,7 @@ function ensureCalState() {
 }
 
 function renderAgenda() {
-  if (app.editingId) {
+  if (app.editingId || app.dragging) {
     app.pendingItemsRender = true;
     return;
   }
@@ -827,9 +842,16 @@ function renderCalendar(direction = 0) {
     wk.dataset.filled = '1';
   }
 
+  // Por dia: quantos compromissos há e quantos ainda estão por vir. Dia em que
+  // tudo já passou ou foi concluído fica com a bolinha apagada.
   const counts = new Map();
+  const now = new Date();
   for (const item of app.items) {
-    if (isValidISODate(item.date)) counts.set(item.date, (counts.get(item.date) || 0) + 1);
+    if (!isValidISODate(item.date)) continue;
+    const c = counts.get(item.date) || { total: 0, ahead: 0 };
+    c.total += 1;
+    if (!item.done && !isPastEvent(item, now)) c.ahead += 1;
+    counts.set(item.date, c);
   }
 
   const grid = $('cal-grid');
@@ -858,13 +880,15 @@ function renderCalendar(direction = 0) {
       num.textContent = cell.day;
       btn.append(num);
 
-      const n = counts.get(cell.iso) || 0;
-      if (n > 0) {
+      const c = counts.get(cell.iso);
+      if (c) {
         const dot = document.createElement('span');
-        dot.className = 'cal-dot';
-        dot.textContent = n > 1 ? String(n) : '';
+        dot.className = c.ahead ? 'cal-dot' : 'cal-dot cal-dot-off';
+        dot.textContent = c.ahead > 1 ? String(c.ahead) : '';
         btn.append(dot);
-        btn.setAttribute('aria-label', `${cell.day}: ${n} compromisso${n === 1 ? '' : 's'}`);
+        btn.setAttribute('aria-label', c.ahead
+          ? `${cell.day}: ${c.ahead} compromisso${c.ahead === 1 ? '' : 's'} pela frente`
+          : `${cell.day}: ${c.total === 1 ? 'compromisso já passou ou foi concluído' : 'compromissos já passaram ou foram concluídos'}`);
       }
 
       btn.addEventListener('click', () => {
@@ -897,11 +921,70 @@ function renderAgendaDay() {
     for (const event of events) list.append(buildEvent(event, editable));
   });
   $('agenda-empty').hidden = events.length > 0;
+  $('agenda-reorder-tip').hidden = !editable || events.length < 2 || readPref('reorderTipSeen', false);
+}
+
+/** O compromisso já passou? (dia anterior, ou hoje com horário que já foi) */
+function isPastEvent(item, now = new Date()) {
+  const today = todayISO();
+  if (item.date < today) return true;
+  if (item.date > today || !/^\d{2}:\d{2}$/.test(item.time || '')) return false;
+  const [h, m] = item.time.split(':').map(Number);
+  return h * 60 + m < now.getHours() * 60 + now.getMinutes();
+}
+
+/** Segurar o compromisso (≈ 0,4 s) e arrastar para cima ou para baixo. */
+function setupLongPressDrag(li, item) {
+  li.addEventListener('pointerdown', (down) => {
+    if (!canEdit() || down.button > 0 || app.dragging) return;
+    if (down.target.closest('input, button, label, .edit-input')) return;
+
+    const cleanup = () => {
+      clearTimeout(timer);
+      li.removeEventListener('pointermove', onMove);
+      li.removeEventListener('pointerup', cleanup);
+      li.removeEventListener('pointercancel', cleanup);
+      li.classList.remove('pressing');
+    };
+    const onMove = (e) => {
+      if (Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) > 8) cleanup();
+    };
+    const timer = setTimeout(() => {
+      cleanup();
+      navigator.vibrate?.(15);
+      if (!readPref('reorderTipSeen', false)) {
+        writePref('reorderTipSeen', true);
+        $('agenda-reorder-tip').hidden = true;
+      }
+      startDrag(down, li, {
+        list: $('agenda-list'),
+        commit: (target) => commitEventMove(item, target),
+        capture: li,
+      });
+    }, 380);
+
+    li.classList.add('pressing');
+    li.addEventListener('pointermove', onMove);
+    li.addEventListener('pointerup', cleanup);
+    li.addEventListener('pointercancel', cleanup);
+  });
+  // Enquanto arrasta, o dedo move o compromisso e não rola a página.
+  li.addEventListener('touchmove', (e) => { if (app.dragging) e.preventDefault(); }, { passive: false });
+  li.addEventListener('contextmenu', (e) => { if (canEdit()) e.preventDefault(); });
+}
+
+function commitEventMove(item, targetIndex) {
+  const others = app.items.filter((i) => i.date === item.date && i.id !== item.id);
+  const order = orderForPosition(others, targetIndex);
+  return run(app.store.updateItem(app.activeId, item.id, { order })).then((ok) => {
+    if (!ok) renderContent();
+  });
 }
 
 function buildEvent(item, editable) {
   const li = document.createElement('li');
   li.className = item.done ? 'event done' : 'event';
+  if (!item.done && isPastEvent(item)) li.classList.add('past');
   li.dataset.id = item.id;
   if (app.seenIds && !app.seenIds.has(item.id)) li.classList.add('enter');
 
@@ -933,7 +1016,19 @@ function buildEvent(item, editable) {
   }
 
   li.append(timeEl, buildText(item, editable, li));
-  if (editable) li.append(buildDelete(item, li));
+  if (item.series) {
+    const badge = document.createElement('span');
+    badge.className = 'event-repeat';
+    badge.textContent = '🔁';
+    const label = `Repete ${repeatInfo(item.repeat).short || ''}`.trim();
+    badge.title = label;
+    badge.setAttribute('aria-label', label);
+    li.append(badge);
+  }
+  if (editable) {
+    li.append(buildDelete(item, li, item.series ? removeEvent : removeItem));
+    setupLongPressDrag(li, item);
+  }
   return li;
 }
 
@@ -943,7 +1038,7 @@ async function addEvent(event) {
 
   const text = $('agenda-text').value.trim();
   const date = $('agenda-date').value || app.calSelected;
-  const time = parseTimeInput($('agenda-time').value);
+  const time = app.formAllDay ? '' : parseTimeInput($('agenda-time').value);
   if (time === null) {
     $('agenda-time').focus();
     shake($('agenda-time'));
@@ -967,8 +1062,66 @@ async function addEvent(event) {
   renderCalendar();
   renderAgendaDay();
 
-  await run(app.store.addItem(app.activeId, text, { date, time, order: eventOrder(date, time) }));
+  const repeat = app.formRepeat;
+  if (repeat) cycleFormRepeat(''); // volta para "Não repete"
+  if (app.formAllDay) setFormAllDay(false);
+  if (repeat) {
+    const series = newId();
+    const list = repeatDates(date, repeat).map((d) => ({ text, date: d, time, order: eventOrder(d, time), series, repeat }));
+    const ok = await run(app.store.addItems(app.activeId, list));
+    if (ok) toast(`Repete ${repeatInfo(repeat).short}: ${list.length} datas na agenda`);
+  } else {
+    await run(app.store.addItem(app.activeId, text, { date, time, order: eventOrder(date, time) }));
+  }
   $('agenda-text').focus();
+}
+
+/** Liga/desliga "Dia todo" no formulário: sem horário, o campo some. */
+function setFormAllDay(on) {
+  app.formAllDay = on;
+  $('agenda-allday').setAttribute('aria-pressed', String(on));
+  $('agenda-time').hidden = on;
+  if (on) {
+    $('agenda-time').value = '';
+    showTimeHint(false);
+  }
+}
+
+/** Cada toque em "Repetir" passa para a próxima opção. */
+function cycleFormRepeat(to) {
+  const index = REPEATS.findIndex((r) => r.id === app.formRepeat);
+  const next = typeof to === 'string' ? repeatInfo(to) : REPEATS[(index + 1) % REPEATS.length];
+  app.formRepeat = next.id;
+  $('agenda-repeat-label').textContent = next.label;
+  $('agenda-repeat').setAttribute('aria-pressed', String(Boolean(next.id)));
+}
+
+/** Apagar um compromisso que se repete: só este, ou este e os próximos. */
+async function removeEvent(item, li) {
+  const boardId = app.activeId;
+  const rest = app.items.filter((i) => i.series === item.series && i.date >= item.date);
+  let gone = [item];
+  if (rest.length > 1) {
+    const answer = await confirmAction({
+      title: 'Compromisso que se repete',
+      text: `"${item.text}" se repete ${repeatInfo(item.repeat).short || ''}. O que você quer apagar?`,
+      ok: 'Este e os próximos',
+      alt: 'Só este',
+    });
+    if (!answer) return;
+    if (answer === true) gone = rest;
+  }
+  li?.classList.add('leaving');
+  await wait(180);
+  const ok = await run(app.store.removeItems(boardId, gone.map((i) => i.id)));
+  if (!ok) {
+    li?.classList.remove('leaving');
+    return;
+  }
+  toast(gone.length > 1 ? `${gone.length} compromissos removidos` : 'Item removido', {
+    label: 'Desfazer',
+    run: () => run(app.store.restoreItems(boardId, gone)),
+  });
 }
 
 function shiftMonth(delta) {
@@ -995,12 +1148,14 @@ function shake(el) {
 /* ------------------------------------------------------- Confirmação */
 
 /** Substitui o confirm() do navegador por um diálogo com a cara do app. */
-function confirmAction({ title, text, ok = 'Excluir' }) {
+function confirmAction({ title, text, ok = 'Excluir', alt = '' }) {
   return new Promise((resolve) => {
     const dlg = $('dlg-confirm');
     $('confirm-title').textContent = title;
     $('confirm-text').textContent = text;
     $('confirm-ok').textContent = ok;
+    $('confirm-alt').textContent = alt;
+    $('confirm-alt').hidden = !alt;
 
     let answered = false;
     const answer = (value) => {
@@ -1011,6 +1166,7 @@ function confirmAction({ title, text, ok = 'Excluir' }) {
     };
 
     $('confirm-ok').onclick = () => answer(true);
+    $('confirm-alt').onclick = () => answer('alt');
     $('confirm-cancel').onclick = () => answer(false);
     dlg.addEventListener('close', () => answer(false), { once: true });
     dlg.showModal();
@@ -1575,6 +1731,12 @@ function bindUi() {
   });
   $('agenda-time').placeholder = 'Horário (--:--)';
   $('agenda-form').addEventListener('submit', addEvent);
+  $('agenda-allday').addEventListener('click', () => setFormAllDay(!app.formAllDay));
+  $('agenda-repeat').addEventListener('click', () => cycleFormRepeat());
+  // A bolinha de hoje apaga quando o horário passa: redesenha ao voltar ao app.
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && activeBoard()?.type === 'agenda' && !app.dragging) renderAgenda();
+  });
   $('cal-prev').addEventListener('click', () => shiftMonth(-1));
   $('cal-next').addEventListener('click', () => shiftMonth(1));
   $('cal-today').addEventListener('click', () => {

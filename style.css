@@ -688,7 +688,22 @@ h1 { margin: 0; font-size: 1.3rem; line-height: 1.2; letter-spacing: -0.02em; }
   cursor: grabbing;
 }
 
-.list.is-dragging .item:not(.dragging) { transition: transform 0.18s var(--ease); }
+.event.dragging {
+  z-index: 2;
+  background: var(--surface);
+  box-shadow: var(--shadow-lg), 0 0 0 2px var(--accent);
+  transition: box-shadow 0.15s ease;
+  cursor: grabbing;
+  opacity: 1;
+}
+
+.list.is-dragging .item:not(.dragging),
+.agenda-list.is-dragging .event:not(.dragging) { transition: transform 0.18s var(--ease); }
+
+/* Segurando um compromisso: ele "afunda" um pouco antes de soltar do lugar. */
+.event { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.event.pressing { transform: scale(0.98); background: var(--surface-2); transition: transform 0.38s ease, background 0.2s ease; }
+.agenda-list.is-dragging { touch-action: none; }
 
 .check { flex: none; display: grid; place-items: center; cursor: pointer; padding: 4px; margin: -4px; }
 .check input { position: absolute; opacity: 0; width: 0; height: 0; }
@@ -962,6 +977,17 @@ h1 { margin: 0; font-size: 1.3rem; line-height: 1.2; letter-spacing: -0.02em; }
 }
 .cal-day.cal-selected .cal-dot { background: var(--on-accent); color: var(--accent); }
 
+/* Dia em que tudo já passou ou foi concluído: bolinha apagada, só um contorno. */
+.cal-dot.cal-dot-off {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--muted) 55%, transparent);
+  opacity: 0.7;
+}
+.cal-day.cal-selected .cal-dot.cal-dot-off {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--on-accent) 60%, transparent);
+}
+
 .agenda-day { margin-top: 18px; }
 
 .agenda-day-title {
@@ -1029,6 +1055,31 @@ h1 { margin: 0; font-size: 1.3rem; line-height: 1.2; letter-spacing: -0.02em; }
   .agenda-form .agenda-date,
   .agenda-form .agenda-time { flex: 1 1 8.5em; order: 2; }
 }
+
+.agenda-options { display: flex; flex-wrap: wrap; gap: 8px; margin: -4px 0 12px; }
+
+.option-chip {
+  border: 1.5px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  padding: 7px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.option-chip:hover { border-color: var(--accent); color: var(--text); }
+.option-chip[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+
+.agenda-tip { margin: 10px 0 0; padding: 0 12px; font-size: 0.82rem; color: var(--muted); }
+
+.event-repeat { flex: none; font-size: 0.85rem; opacity: 0.75; }
+
+/* Compromisso que já passou (e não foi marcado): fica mais apagado. */
+.event.past .text, .event.past .event-time { opacity: 0.55; }
+.event.done .event-time { opacity: 0.5; }
 
 .agenda-hint {
   margin: -4px 0 12px;
