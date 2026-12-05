@@ -159,9 +159,15 @@
                 <svg aria-hidden="true"><use href="#i-plus"/></svg>
               </button>
             </form>
+            <div id="agenda-options" class="agenda-options">
+              <button id="agenda-allday" class="option-chip" type="button" aria-pressed="false">☀️ Dia todo</button>
+              <button id="agenda-repeat" class="option-chip" type="button" aria-pressed="false"
+                      title="Toque para mudar a repetição">🔁 <span id="agenda-repeat-label">Não repete</span></button>
+            </div>
             <p id="agenda-time-hint" class="agenda-hint" role="status" hidden></p>
 
             <ul id="agenda-list" class="agenda-list" aria-label="Compromissos do dia"></ul>
+            <p id="agenda-reorder-tip" class="agenda-tip" hidden>Segure um compromisso e arraste para mudar a ordem.</p>
             <div id="agenda-empty" class="empty-state small">
               <div class="empty-art" aria-hidden="true">🗓️</div>
               <span>Nenhum compromisso neste dia.</span>
@@ -355,6 +361,7 @@
     <div class="dialog-actions">
       <span class="spacer"></span>
       <button type="button" id="confirm-cancel" class="ghost-btn">Cancelar</button>
+      <button type="button" id="confirm-alt" class="ghost-btn" hidden></button>
       <button type="button" id="confirm-ok" class="danger-btn solid">Excluir</button>
     </div>
   </dialog>

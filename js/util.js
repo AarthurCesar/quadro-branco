@@ -249,3 +249,45 @@ export function parseTimeInput(text) {
   if (hh > 23 || mm > 59) return null;
   return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
 }
+
+/* ---------------------------------------------- Compromissos que se repetem */
+
+/** Opções de repetição, na ordem em que o botão "Repetir" vai passando. */
+export const REPEATS = [
+  { id: '', label: 'Não repete', short: '' },
+  { id: 'daily', label: 'Todo dia', short: 'todo dia' },
+  { id: 'weekly', label: 'Toda semana', short: 'toda semana' },
+  { id: 'monthly', label: 'Todo mês', short: 'todo mês' },
+  { id: 'yearly', label: 'Todo ano', short: 'todo ano' },
+];
+
+/** Quantas vezes cada repetição é criada de uma vez (cerca de 3 meses a 10 anos). */
+const REPEAT_COUNT = { daily: 90, weekly: 52, monthly: 24, yearly: 10 };
+
+export function repeatInfo(id) {
+  return REPEATS.find((r) => r.id === id) || REPEATS[0];
+}
+
+/**
+ * Datas (ISO) de uma série a partir de `iso`, incluindo ela. No mês sem o dia
+ * (ex.: 31), vale o último dia do mês; em fevereiro, o 29 vira 28.
+ */
+export function repeatDates(iso, repeat) {
+  const count = REPEAT_COUNT[repeat];
+  if (!count || !isValidISODate(iso)) return [iso];
+  const [y, m, d] = iso.split('-').map(Number);
+  const out = [];
+  for (let k = 0; k < count; k += 1) {
+    let date;
+    if (repeat === 'daily') date = new Date(y, m - 1, d + k);
+    else if (repeat === 'weekly') date = new Date(y, m - 1, d + 7 * k);
+    else {
+      const year = repeat === 'yearly' ? y + k : y;
+      const month = repeat === 'monthly' ? m - 1 + k : m - 1;
+      const last = new Date(year, month + 1, 0).getDate();
+      date = new Date(year, month, Math.min(d, last));
+    }
+    out.push(toISODate(date));
+  }
+  return out;
+}
