@@ -164,6 +164,8 @@ function handleBoards(boards) {
   renderPanel();
   if ($('dlg-members').open) renderMembersDialog();
 
+  maybeShowNews();
+
   const board = activeBoard();
   if (board && app.store.registerProfile) {
     app.store.registerProfile(board).catch((err) => console.warn('Perfil não registrado.', err));
@@ -817,6 +819,21 @@ async function deleteEditingNote() {
   });
 }
 
+/* -------------------------------------------------------------- Novidade */
+
+const NEWS_ID = 'notes';
+let newsTimer = null;
+
+/** Mostra o aviso da novidade uma vez por aparelho, sem atropelar outro diálogo. */
+function maybeShowNews() {
+  if (newsTimer || readPref('newsSeen', '') === NEWS_ID) return;
+  newsTimer = setTimeout(() => {
+    newsTimer = null;
+    if (readPref('newsSeen', '') === NEWS_ID || document.querySelector('dialog[open]')) return;
+    $('dlg-news').showModal();
+  }, 900);
+}
+
 /* ------------------------------------------------- Reordenar (arrastar) */
 
 /** Calcula um `order` entre os vizinhos para pôr o item na posição `index`. */
@@ -971,6 +988,8 @@ function selectBoard(id) {
   $('board-icon').classList.remove('pop');
   void $('board-icon').offsetWidth;
   $('board-icon').classList.add('pop');
+
+  maybeShowNews();
 
   const board = activeBoard();
   if (board && app.store.registerProfile) {
@@ -1969,6 +1988,22 @@ function bindUi() {
   }
 
   $('dlg-board').addEventListener('close', () => $('dlg-board').style.removeProperty('--accent'));
+
+  $('dlg-news').addEventListener('close', () => writePref('newsSeen', NEWS_ID));
+  $('btn-news-try').addEventListener('click', () => {
+    $('dlg-news').close();
+    const existing = app.boards.find((b) => b.type === 'notes');
+    if (existing) {
+      selectBoard(existing.id);
+      return;
+    }
+    openBoardDialog('create');
+    const radio = document.querySelector('input[name="board-type"][value="notes"]');
+    radio.checked = true;
+    radio.dispatchEvent(new Event('change'));
+    $('board-name').value = 'Anotações';
+    renderBoardPreview();
+  });
 
   $('form-note').addEventListener('submit', () => submitNoteDialog());
   $('note-delete').addEventListener('click', deleteEditingNote);

@@ -417,6 +417,32 @@
     </div>
   </dialog>
 
+  <!-- Novidade (aparece uma vez por aparelho) -->
+  <dialog id="dlg-news" class="dialog sheet">
+    <div class="dialog-head">
+      <h3>Novidade: Anotações 🔐</h3>
+      <button type="button" class="close-x" data-close aria-label="Fechar"><svg aria-hidden="true"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="news-art" aria-hidden="true">
+      <div class="news-card">
+        <strong>Wi-Fi de casa</strong>
+        <span>Rede: CasaNet 5G</span>
+        <div class="news-secret"><span>🔑</span><span class="dots">••••••••</span><svg><use href="#i-eye"/></svg><svg><use href="#i-copy"/></svg></div>
+      </div>
+    </div>
+    <p class="dialog-note">Agora dá para criar um quadro de <strong>Anotações</strong> para guardar senhas, códigos e lembretes do que fazer.</p>
+    <ul class="news-list">
+      <li><span aria-hidden="true">🙈</span> A senha fica escondida com •••• até você tocar no olho.</li>
+      <li><span aria-hidden="true">📋</span> Um toque copia a senha sem precisar mostrar.</li>
+      <li><span aria-hidden="true">✏️</span> Toque numa anotação para editar ou excluir.</li>
+    </ul>
+    <div class="dialog-actions">
+      <span class="spacer"></span>
+      <button type="button" class="ghost-btn" data-close>Agora não</button>
+      <button type="button" id="btn-news-try" class="primary-btn">Criar anotações</button>
+    </div>
+  </dialog>
+
   <!-- Confirmação -->
   <dialog id="dlg-confirm" class="dialog small">
     <h3 id="confirm-title">Tem certeza?</h3>
