@@ -1,4 +1,4 @@
-import { monotonicNow, normalizeEmail, omit } from './util.js';
+import { boardType, monotonicNow, normalizeEmail, omit } from './util.js';
 
 /**
  * Store apoiada no Firestore.
@@ -38,7 +38,7 @@ export function createCloudStore({ db, dbMod }, user) {
       id: snap.id,
       name: data.name || 'Sem nome',
       icon: data.icon || '📋',
-      type: data.type === 'agenda' ? 'agenda' : 'list',
+      type: boardType(data.type),
       color: typeof data.color === 'string' ? data.color : '',
       createdAt: Number(data.createdAt) || 0,
       ownerEmail: data.ownerEmail || '',
@@ -61,6 +61,8 @@ export function createCloudStore({ db, dbMod }, user) {
       time: typeof data.time === 'string' ? data.time : '',
       series: typeof data.series === 'string' ? data.series : '',
       repeat: typeof data.repeat === 'string' ? data.repeat : '',
+      body: typeof data.body === 'string' ? data.body : '',
+      secret: typeof data.secret === 'string' ? data.secret : '',
       createdAt: Number(data.createdAt) || 0,
     };
   }
@@ -77,6 +79,8 @@ export function createCloudStore({ db, dbMod }, user) {
       updatedAt: now,
       updatedBy: me,
     };
+    if (extra.body) data.body = extra.body;
+    if (extra.secret) data.secret = extra.secret;
     if (extra.series) {
       data.series = extra.series;
       data.repeat = extra.repeat || '';
@@ -96,6 +100,8 @@ export function createCloudStore({ db, dbMod }, user) {
       updatedAt: Date.now(),
       updatedBy: me,
     };
+    if (item.body) data.body = item.body;
+    if (item.secret) data.secret = item.secret;
     if (item.series) {
       data.series = item.series;
       data.repeat = item.repeat || '';
@@ -130,7 +136,7 @@ export function createCloudStore({ db, dbMod }, user) {
         name,
         icon,
         color: typeof color === 'string' ? color : '',
-        type: type === 'agenda' ? 'agenda' : 'list',
+        type: boardType(type),
         ownerEmail: me,
         memberEmails: [me],
         roles: { [me]: 'owner' },
@@ -197,6 +203,8 @@ export function createCloudStore({ db, dbMod }, user) {
       if (typeof patch.done === 'boolean') data.done = patch.done;
       if (typeof patch.date === 'string') data.date = patch.date;
       if (typeof patch.time === 'string') data.time = patch.time;
+      if (typeof patch.body === 'string') data.body = patch.body;
+      if (typeof patch.secret === 'string') data.secret = patch.secret;
       if (Number.isFinite(patch.order)) data.order = patch.order;
       await updateDoc(doc(db, 'boards', boardId, 'items', itemId), data);
     },
@@ -277,6 +285,8 @@ export function createCloudStore({ db, dbMod }, user) {
           for (const item of board.items.slice(i, i + 400)) {
             batch.set(doc(itemsRef(id)), {
               ...(item.series ? { series: item.series, repeat: item.repeat || '' } : {}),
+              ...(item.body ? { body: item.body } : {}),
+              ...(item.secret ? { secret: item.secret } : {}),
               text: item.text,
               done: item.done,
               order: item.order,

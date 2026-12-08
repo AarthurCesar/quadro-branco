@@ -291,3 +291,10 @@ export function repeatDates(iso, repeat) {
   }
   return out;
 }
+
+/** Tipos de quadro: lista de itens, agenda (calendário) e anotações. */
+export const BOARD_TYPES = ['list', 'agenda', 'notes'];
+
+export function boardType(value) {
+  return BOARD_TYPES.includes(value) ? value : 'list';
+}

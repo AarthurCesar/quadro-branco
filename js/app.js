@@ -2,7 +2,7 @@ import {
   $, toast, describeError, initialOf, normalizeEmail, isValidEmail,
   todayISO, parseISO, eventOrder, isValidISODate,
   monthMatrix, weekdayNames, formatMonthYear, formatDayLong,
-  setupTimeInput, parseTimeInput, newId, REPEATS, repeatInfo, repeatDates,
+  setupTimeInput, parseTimeInput, newId, REPEATS, repeatInfo, repeatDates, boardType,
 } from './util.js';
 import { createLocalStore } from './local-store.js';
 import { createCloudStore } from './cloud-store.js';
@@ -14,8 +14,11 @@ import { setupGcal, useGcal } from './gcal.js';
 
 const EMOJIS = [
   '📝', '📅', '🛒', '🏠', '💼', '✈️', '🎁', '📚', '💪', '🍽️', '🎬', '💡',
-  '🎯', '🧹', '🐶', '🌱', '🎉', '💰', '🎮', '🎵', '❤️', '⭐', '🚗', '🧺',
+  '🎯', '🧹', '🐶', '🌱', '🎉', '💰', '🎮', '🎵', '❤️', '⭐', '🚗', '🔐',
 ];
+
+/** Ícone sugerido para cada tipo de quadro ao criar. */
+const TYPE_EMOJI = { list: EMOJIS[0], agenda: '📅', notes: '🔐' };
 
 /** Cores dos quadros: uma versão para o tema claro e outra para o escuro. */
 const PALETTE = [
@@ -348,15 +351,19 @@ function renderPanel() {
 
   const editable = canEdit();
   const isAgenda = board.type === 'agenda';
+  const isNotes = board.type === 'notes';
 
   $('agenda').hidden = !isAgenda;
-  $('list').hidden = isAgenda;
+  $('notes').hidden = !isNotes;
+  $('list').hidden = isAgenda || isNotes;
   $('composer').hidden = isAgenda || !editable;
+  $('composer-input').placeholder = isNotes ? 'Nova anotação…' : 'Adicionar um item…';
+  $('composer-input').setAttribute('aria-label', isNotes ? 'Título da nova anotação' : 'Novo item');
   $('readonly-note').hidden = editable;
   $('btn-board-edit').hidden = board.myRole !== 'owner';
-  $('progress').hidden = isAgenda;
+  $('progress').hidden = isAgenda || isNotes;
 
-  if (isAgenda) {
+  if (isAgenda || isNotes) {
     $('empty').hidden = true;
     $('done-section').hidden = true;
   }
@@ -398,6 +405,9 @@ function renderContent() {
   if (board && board.type === 'agenda') {
     renderAgenda();
     $('count').textContent = countLabel(app.items.length, 'compromisso', 'compromissos');
+  } else if (board && board.type === 'notes') {
+    renderNotes();
+    $('count').textContent = countLabel(app.items.length, 'anotação', 'anotações');
   } else {
     renderItems();
   }
@@ -628,6 +638,182 @@ async function removeItem(item, li) {
   toast('Item removido', {
     label: 'Desfazer',
     run: () => run(app.store.restoreItem(boardId, item)),
+  });
+}
+
+/* -------------------------------------------------------------- Anotações */
+
+const SECRET_MASK = '••••••••';
+const REVEAL_MS = 20000;
+
+/** Senhas à mostra nesta tela; voltam a esconder sozinhas depois de um tempo. */
+const revealed = new Map();
+
+function renderNotes() {
+  const list = $('notes-list');
+  const editable = canEdit();
+  // A mais nova aparece primeiro.
+  const notes = [...app.items].reverse();
+  list.textContent = '';
+  for (const note of notes) list.append(buildNote(note, editable));
+  $('notes-empty').hidden = notes.length > 0;
+  $('notes-empty-text').textContent = editable
+    ? 'Guarde senhas, códigos e lembretes. Escreva um título acima para começar.'
+    : 'Quando alguém adicionar anotações, elas aparecem aqui.';
+}
+
+function buildNote(note, editable) {
+  const li = document.createElement('li');
+  li.className = 'note';
+  li.dataset.id = note.id;
+
+  const main = document.createElement(editable ? 'button' : 'div');
+  main.className = 'note-main';
+  if (editable) {
+    main.type = 'button';
+    main.title = 'Toque para abrir';
+    main.addEventListener('click', () => openNoteDialog(note));
+  }
+
+  const title = document.createElement('strong');
+  title.className = 'note-title';
+  title.textContent = note.text;
+  main.append(title);
+
+  if (note.body) {
+    const body = document.createElement('p');
+    body.className = 'note-body';
+    body.textContent = note.body;
+    main.append(body);
+  }
+  li.append(main);
+
+  if (note.secret) li.append(buildSecretRow(note));
+  return li;
+}
+
+function buildSecretRow(note) {
+  const row = document.createElement('div');
+  row.className = 'note-secret';
+
+  const key = document.createElement('span');
+  key.className = 'note-secret-key';
+  key.setAttribute('aria-hidden', 'true');
+  key.textContent = '🔑';
+
+  const value = document.createElement('span');
+  value.className = 'note-secret-value';
+
+  const eye = document.createElement('button');
+  eye.type = 'button';
+  eye.className = 'secret-btn';
+
+  const paint = () => {
+    const shown = revealed.has(note.id);
+    value.textContent = shown ? note.secret : SECRET_MASK;
+    value.classList.toggle('shown', shown);
+    eye.textContent = '';
+    eye.append(svgIcon(shown ? 'eye-off' : 'eye'));
+    eye.setAttribute('aria-label', shown ? `Esconder senha de "${note.text}"` : `Mostrar senha de "${note.text}"`);
+    eye.title = shown ? 'Esconder' : 'Mostrar';
+  };
+
+  eye.addEventListener('click', () => {
+    if (revealed.has(note.id)) {
+      clearTimeout(revealed.get(note.id));
+      revealed.delete(note.id);
+    } else {
+      revealed.set(note.id, setTimeout(() => {
+        revealed.delete(note.id);
+        if (row.isConnected) paint();
+      }, REVEAL_MS));
+    }
+    paint();
+  });
+
+  const copy = document.createElement('button');
+  copy.type = 'button';
+  copy.className = 'secret-btn';
+  copy.append(svgIcon('copy'));
+  copy.setAttribute('aria-label', `Copiar senha de "${note.text}"`);
+  copy.title = 'Copiar';
+  copy.addEventListener('click', () => copySecret(note.secret));
+
+  paint();
+  row.append(key, value, eye, copy);
+  return row;
+}
+
+async function copySecret(secret) {
+  try {
+    await navigator.clipboard.writeText(secret);
+    toast('Senha copiada');
+  } catch {
+    toast('Não deu para copiar. Toque no olho para ver a senha.');
+  }
+}
+
+let editingNote = null;
+
+function setSecretVisible(on) {
+  const input = $('note-secret');
+  const btn = $('note-secret-toggle');
+  input.classList.toggle('masked', !on);
+  btn.setAttribute('aria-pressed', String(on));
+  btn.setAttribute('aria-label', on ? 'Esconder senha' : 'Mostrar senha');
+  btn.title = on ? 'Esconder senha' : 'Mostrar senha';
+  btn.textContent = '';
+  btn.append(svgIcon(on ? 'eye-off' : 'eye'));
+}
+
+/** Abre a anotação para editar, ou uma nova já com o título digitado. */
+function openNoteDialog(note, title = '') {
+  editingNote = note || null;
+  $('dlg-note-title').textContent = note ? 'Anotação' : 'Nova anotação';
+  $('note-title').value = note ? note.text : title;
+  $('note-body').value = note?.body || '';
+  $('note-secret').value = note?.secret || '';
+  $('note-delete').hidden = !note;
+  setSecretVisible(false);
+  const board = activeBoard();
+  $('note-privacy').textContent = app.mode === 'cloud'
+    ? (board?.shared
+      ? '🔒 Fica salvo na sua conta. As pessoas com acesso a este quadro também conseguem ver.'
+      : '🔒 Fica salvo na sua conta e só aparece para você.')
+    : '🔒 Fica salvo só neste aparelho, neste navegador.';
+  $('dlg-note').style.setProperty('--accent', hexOf(colorOf(board)));
+  $('dlg-note').showModal();
+  const focusTarget = note ? null : (title ? $('note-body') : $('note-title'));
+  focusTarget?.focus();
+}
+
+async function submitNoteDialog() {
+  const text = $('note-title').value.trim();
+  if (!text) return;
+  const body = $('note-body').value.replace(/\s+$/, '');
+  const secret = $('note-secret').value.trim();
+  const boardId = app.activeId;
+  if (editingNote) {
+    const patch = {};
+    if (text !== editingNote.text) patch.text = text;
+    if (body !== (editingNote.body || '')) patch.body = body;
+    if (secret !== (editingNote.secret || '')) patch.secret = secret;
+    if (Object.keys(patch).length) run(app.store.updateItem(boardId, editingNote.id, patch));
+  } else {
+    run(app.store.addItem(boardId, text, { body, secret }));
+  }
+}
+
+async function deleteEditingNote() {
+  const note = editingNote;
+  if (!note) return;
+  $('dlg-note').close();
+  const boardId = app.activeId;
+  const ok = await run(app.store.removeItem(boardId, note.id));
+  if (!ok) return;
+  toast('Anotação removida', {
+    label: 'Desfazer',
+    run: () => run(app.store.restoreItem(boardId, note)),
   });
 }
 
@@ -1232,7 +1418,7 @@ function renderBoardPreview() {
 }
 
 function selectedBoardType() {
-  return document.querySelector('input[name="board-type"]:checked')?.value === 'agenda' ? 'agenda' : 'list';
+  return boardType(document.querySelector('input[name="board-type"]:checked')?.value);
 }
 
 function nextFreeColor() {
@@ -1244,11 +1430,10 @@ function openBoardDialog(mode) {
   const board = activeBoard();
   app.boardDialogMode = mode;
   const editing = mode === 'edit' && board;
-  const editingAgenda = editing ? board.type === 'agenda' : false;
 
   // O tipo só é escolhido na criação; um quadro existente não muda de tipo.
   $('type-field').hidden = Boolean(editing);
-  const typeValue = editingAgenda ? 'agenda' : 'list';
+  const typeValue = editing ? boardType(board.type) : 'list';
   const radio = document.querySelector(`input[name="board-type"][value="${typeValue}"]`);
   if (radio) radio.checked = true;
 
@@ -1283,7 +1468,7 @@ async function submitBoardDialog() {
       type: selectedBoardType(),
     });
     selectBoard(id);
-    if (selectedBoardType() === 'list') $('composer-input').focus();
+    if (selectedBoardType() !== 'agenda') $('composer-input').focus();
   } catch (err) {
     console.error(err);
     toast(describeError(err));
@@ -1697,6 +1882,10 @@ function bindUi() {
     }
     composerInput.value = '';
     syncComposer();
+    if (activeBoard()?.type === 'notes') {
+      openNoteDialog(null, text);
+      return;
+    }
     composerInput.focus();
     run(app.store.addItem(app.activeId, text));
   });
@@ -1718,8 +1907,8 @@ function bindUi() {
   // Ao alternar o tipo, sugere o ícone padrão correspondente.
   for (const radio of document.querySelectorAll('input[name="board-type"]')) {
     radio.addEventListener('change', () => {
-      if (radio.value === 'agenda' && app.pickedEmoji === EMOJIS[0]) app.pickedEmoji = '📅';
-      else if (radio.value === 'list' && app.pickedEmoji === '📅') app.pickedEmoji = EMOJIS[0];
+      // Só troca se o ícone atual ainda for o sugerido de algum tipo.
+      if (Object.values(TYPE_EMOJI).includes(app.pickedEmoji)) app.pickedEmoji = TYPE_EMOJI[boardType(radio.value)];
       buildEmojiPicker();
       renderBoardPreview();
     });
@@ -1780,6 +1969,15 @@ function bindUi() {
   }
 
   $('dlg-board').addEventListener('close', () => $('dlg-board').style.removeProperty('--accent'));
+
+  $('form-note').addEventListener('submit', () => submitNoteDialog());
+  $('note-delete').addEventListener('click', deleteEditingNote);
+  $('note-secret-toggle').addEventListener('click', () => setSecretVisible($('note-secret').classList.contains('masked')));
+  $('dlg-note').addEventListener('close', () => {
+    editingNote = null;
+    $('note-secret').value = '';
+    setSecretVisible(false);
+  });
 
   $('boards').addEventListener('keydown', (event) => {
     if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
