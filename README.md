@@ -26,6 +26,7 @@ para a sua conta. Os dados locais permanecem intactos.
 ### 🚀 Funcionalidades
 
 * 🗂️ **Quadros ilimitados** com nome e ícone, criados e editados na hora.
+* 🔐 **Quadro de anotações** para guardar senhas, códigos e lembretes: a senha fica escondida com ••••, com botões para mostrar e copiar.
 * ✅ **Itens** com marcar/desmarcar, edição no lugar, remoção com **Desfazer** e limpeza dos concluídos.
 * 👥 **Compartilhamento por e-mail** com papéis definidos pelo dono do quadro.
 * 🔄 **Sincronização em tempo real** — o que uma pessoa marca aparece na tela da outra.

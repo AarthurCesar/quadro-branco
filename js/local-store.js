@@ -1,4 +1,4 @@
-import { createEmitter, monotonicNow, newId } from './util.js';
+import { boardType, createEmitter, monotonicNow, newId } from './util.js';
 
 const KEY_V1 = 'quadro-branco:v1';
 const KEY_V2 = 'quadro-branco:v2';
@@ -19,7 +19,7 @@ function sanitizeBoard(board) {
     id: typeof board?.id === 'string' ? board.id : newId(),
     name: typeof board?.name === 'string' ? board.name : 'Sem nome',
     icon: typeof board?.icon === 'string' ? board.icon : '📋',
-    type: board?.type === 'agenda' ? 'agenda' : 'list',
+    type: boardType(board?.type),
     color: typeof board?.color === 'string' ? board.color : '',
     createdAt: Number(board?.createdAt) || Date.now(),
     items: Array.isArray(board?.items) ? board.items.filter((i) => i && typeof i.text === 'string').map(sanitizeItem) : [],
@@ -34,6 +34,9 @@ function sanitizeItem(item) {
     order: Number(item.order) || Date.now(),
     date: typeof item.date === 'string' ? item.date : '',
     time: typeof item.time === 'string' ? item.time : '',
+    body: typeof item.body === 'string' ? item.body : '',
+    secret: typeof item.secret === 'string' ? item.secret : '',
+    ...(typeof item.series === 'string' && item.series ? { series: item.series, repeat: typeof item.repeat === 'string' ? item.repeat : '' } : {}),
     createdAt: Number(item.createdAt) || Date.now(),
   };
 }
@@ -47,6 +50,8 @@ function newItem(text, extra, now) {
     order: Number.isFinite(extra.order) ? extra.order : now,
     date: typeof extra.date === 'string' ? extra.date : '',
     time: typeof extra.time === 'string' ? extra.time : '',
+    body: typeof extra.body === 'string' ? extra.body : '',
+    secret: typeof extra.secret === 'string' ? extra.secret : '',
     createdAt: now,
   };
   if (extra.series) {
@@ -166,7 +171,7 @@ export function createLocalStore() {
     },
 
     async createBoard({ name, icon, type, color }) {
-      const created = { id: newId(), name, icon, color: typeof color === 'string' ? color : '', type: type === 'agenda' ? 'agenda' : 'list', createdAt: monotonicNow(), items: [] };
+      const created = { id: newId(), name, icon, color: typeof color === 'string' ? color : '', type: boardType(type), createdAt: monotonicNow(), items: [] };
       state.boards.push(created);
       commit();
       return created.id;
@@ -224,6 +229,8 @@ export function createLocalStore() {
       if (typeof patch.done === 'boolean') item.done = patch.done;
       if (typeof patch.date === 'string') item.date = patch.date;
       if (typeof patch.time === 'string') item.time = patch.time;
+      if (typeof patch.body === 'string') item.body = patch.body;
+      if (typeof patch.secret === 'string') item.secret = patch.secret;
       if (Number.isFinite(patch.order)) item.order = patch.order;
       commit(boardId);
     },
@@ -256,7 +263,7 @@ export function createLocalStore() {
         icon: b.icon,
         type: b.type || 'list',
         color: b.color || '',
-        items: sortItems(b.items).map(({ text, done, order, date, time, series, repeat }) => ({ text, done, order, date, time, series, repeat })),
+        items: sortItems(b.items).map(({ text, done, order, date, time, series, repeat, body, secret }) => ({ text, done, order, date, time, series, repeat, body, secret })),
       }));
     },
   };
